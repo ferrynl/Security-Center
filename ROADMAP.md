@@ -1,8 +1,10 @@
-# Security Center roadmap
+# Roadmap
 
-- Shared CVE normalization and privacy-safe export
-- Release evidence and certificate checks
-- Shared UI and translations
-- Reusable CI workflows
-- Home Invest, HA Bandwidth and Christmas Control Center adapters
-- Tested pinned releases and rollback
+- [x] Independent Python package, version and scan normalization.
+- [x] Allowlisted local diagnostic export and initial tests.
+- [ ] Verified GitHub release evidence with per-app trusted configuration.
+- [ ] Shared UI, filters, full export and translations.
+- [ ] Reusable CI templates for Trivy, pip-audit, CodeQL, Gitleaks and ZAP.
+- [ ] Home Invest integration with pinned module version.
+- [ ] HA Bandwidth and Christmas Control Center adapters.
+- [ ] Compatibility and release gates, documentation, migration and rollback tests.
