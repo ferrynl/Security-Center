@@ -2,7 +2,10 @@
 from datetime import datetime, timezone
 
 CHECK_KEYS = frozenset(("security_admins", "security_sessions",
-                        "security_login_failures", "security_database_permissions"))
+                        "security_login_failures", "security_database_permissions",
+                        "middleware_installed", "ingress_access", "direct_access",
+                        "json_only", "health_loopback", "health_ingress_denied",
+                        "credentials_permissions"))
 STATUS = frozenset(("ok", "warning", "error", "unknown"))
 CVE_FIELDS = ("id", "image", "severity", "package", "installed", "fixed")
 
