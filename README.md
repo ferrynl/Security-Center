@@ -1,5 +1,9 @@
 # Security Center
 
+![Security Center 2027 vision](docs/images/security-center-2027.svg)
+
+**Future vision:** a local-first network, hardware and application security platform. See the [illustrated 2027 roadmap](ROADMAP_2027.md) for planned capabilities, and the [core roadmap](ROADMAP.md) for the initial development work. Roadmap illustrations are concepts, not live security results.
+
 Shared local security module for Home Invest, HA Bandwidth and Christmas Control Center.
 
 ## Architecture

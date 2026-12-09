@@ -8,3 +8,7 @@
 - [ ] Home Invest integration with pinned module version.
 - [ ] HA Bandwidth and Christmas Control Center adapters.
 - [ ] Compatibility and release gates, documentation, migration and rollback tests.
+
+## Future platform
+
+See the [illustrated Security Center roadmap 2027](ROADMAP_2027.md) for the network, hardware, application and server security platform.
