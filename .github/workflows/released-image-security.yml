@@ -3,6 +3,9 @@ on:
   schedule:
     - cron: '41 4 * * *'
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/released-image-security.yml']
 permissions:
   contents: read
 jobs:
@@ -38,6 +41,14 @@ jobs:
           tag=$(gh api "repos/ferrynl/$REPO/releases/latest" --jq .tag_name)
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "IMAGE_REF=ghcr.io/ferrynl/$IMAGE:${tag#v}" >> "$GITHUB_ENV"
+      - name: Fetch exact image architecture
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          platform=linux/amd64
+          if [[ "$IMAGE" == *-aarch64 ]]; then platform=linux/arm64; fi
+          docker pull --platform "$platform" "$IMAGE_REF"
+          docker image inspect "$IMAGE_REF" --format '{{json .RepoDigests}}'
       - name: Full vulnerability inventory
         uses: aquasecurity/trivy-action@0.35.0
         with:
