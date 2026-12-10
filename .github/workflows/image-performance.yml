@@ -1,0 +1,66 @@
+name: Released image performance inventory
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/image-performance.yml']
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: ha-invest, image: home-invest-amd64, platform: linux/amd64}
+          - {repo: ha-invest, image: home-invest-aarch64, platform: linux/arm64}
+          - {repo: ha-bandwidth, image: ha-bandwidth-amd64, platform: linux/amd64}
+          - {repo: ha-bandwidth, image: ha-bandwidth-aarch64, platform: linux/arm64}
+          - {repo: ha-twinkly, image: christmas-control-center-amd64, platform: linux/amd64}
+          - {repo: ha-twinkly, image: christmas-control-center-aarch64, platform: linux/arm64}
+          - {repo: ha-mybanksflow, image: mybanksflow-amd64, platform: linux/amd64}
+    steps:
+      - name: Inventory published image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ matrix.repo }}
+          IMAGE: ${{ matrix.image }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api "repos/ferrynl/$REPO/releases/latest" --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          ref="ghcr.io/ferrynl/$IMAGE:${tag#v}"
+          start=$(date +%s%N)
+          docker pull --platform "$PLATFORM" "$ref"
+          end=$(date +%s%N)
+          docker image inspect "$ref" > inspect.json
+          export TAG="$tag" PULL_MS="$(( (end-start)/1000000 ))"
+          python - <<'PY'
+          import json, os, datetime
+          image = json.load(open("inspect.json"))[0]
+          expected = os.environ["PLATFORM"].split("/")[-1]
+          assert image["Architecture"] == expected
+          assert image["RepoDigests"], "Missing image digest"
+          result = dict(repository=os.environ["REPO"], version=os.environ["TAG"],
+              architecture=expected, image_bytes=image["Size"], digests=image["RepoDigests"],
+              pull_ms=int(os.environ["PULL_MS"]), measured_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              startup_ms=None, cpu_percent=None, memory_bytes=None, network_bytes=None,
+              note="Image size and runner pull duration only; runtime metrics not measured.")
+          with open("performance.json", "w") as out:
+              json.dump(result, out, indent=2)
+          print(json.dumps(result, indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              print(f"Image: {result['repository']} {result['version']} ({expected})", file=out)
+              print(f"Image size: {result['image_bytes']} bytes; pull: {result['pull_ms']} ms", file=out)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: performance-${{ matrix.image }}
+          path: performance.json
+          if-no-files-found: error
+          retention-days: 30
