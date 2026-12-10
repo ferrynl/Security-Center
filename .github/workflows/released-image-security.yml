@@ -1,0 +1,86 @@
+name: Daily released image security
+on:
+  schedule:
+    - cron: '41 4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scan:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: ha-invest
+            image: home-invest-amd64
+          - repo: ha-invest
+            image: home-invest-aarch64
+          - repo: ha-bandwidth
+            image: ha-bandwidth-amd64
+          - repo: ha-bandwidth
+            image: ha-bandwidth-aarch64
+          - repo: ha-twinkly
+            image: christmas-control-center-amd64
+          - repo: ha-twinkly
+            image: christmas-control-center-aarch64
+          - repo: ha-mybanksflow
+            image: mybanksflow-amd64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Resolve published stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ matrix.repo }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api "repos/ferrynl/$REPO/releases/latest" --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "IMAGE_REF=ghcr.io/ferrynl/$IMAGE:${tag#v}" >> "$GITHUB_ENV"
+      - name: Full vulnerability inventory
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          version: 'v0.77.0'
+          image-ref: ${{ env.IMAGE_REF }}
+          scanners: vuln
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: false
+          list-all-pkgs: true
+          format: json
+          output: vulnerabilities.json
+          exit-code: '0'
+      - name: Validate report and summarize
+        run: |
+          python - <<'PY'
+          import json, os, collections
+          report = json.load(open("vulnerabilities.json"))
+          results = report.get("Results") or []
+          assert any(r.get("Packages") for r in results), "Missing package inventory"
+          findings = [v for r in results for v in r.get("Vulnerabilities", [])]
+          totals = collections.Counter(v.get("Severity", "UNKNOWN") for v in findings)
+          fixable = collections.Counter(v.get("Severity", "UNKNOWN") for v in findings if v.get("FixedVersion"))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              print("### " + os.environ["IMAGE_REF"], file=out)
+              print("| Severity | All | Fix available |", file=out)
+              print("|---|---:|---:|", file=out)
+              for sev in ("CRITICAL","HIGH","MEDIUM","LOW","UNKNOWN"):
+                  print(f"| {sev} | {totals[sev]} | {fixable[sev]} |", file=out)
+          PY
+      - name: Preserve full scan evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cves-${{ matrix.image }}
+          path: vulnerabilities.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Fail on fixable vulnerabilities at every known severity
+        run: |
+          python - <<'PY'
+          import json
+          results = json.load(open("vulnerabilities.json")).get("Results") or []
+          pending = [v for r in results for v in r.get("Vulnerabilities", []) if v.get("FixedVersion")]
+          if pending:
+              raise SystemExit(f"{len(pending)} reported findings have fixes; triage required")
+          PY
