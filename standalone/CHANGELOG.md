@@ -11,3 +11,5 @@
 - Phase 2: backup growth detection, storage capacity, backup size chart and optional Supervisor storage breakdown.
 
 - Add bounded hourly 30-day CPU/RAM/swap archive, chart inspection, app sorting and visible CPU hardware sensors.
+
+- Add bounded core and pressure history and local app data inventory with explicit scope. File paths excluded from diagnostic exports.

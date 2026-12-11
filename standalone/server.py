@@ -12,6 +12,7 @@ from security_center.supervisor import fetch_incidents
 from security_center.history import load_history, save_history
 from security_center.apps import collect_apps
 from security_center.hardware import hardware_snapshot
+from security_center.local_usage import scan_usage
 from security_center.archive import load_archive, merge_archive
 from security_center.storage import filesystem_usage, backup_inventory, supervisor_disk_usage
 
@@ -42,7 +43,11 @@ def collect():
                 HISTORY.append({'sampled_at': snapshot['sampled_at'],
                                 'cpu': cpu['utilization_percent'],
                                 'ram': snapshot['memory']['ram']['used_percent'],
-                                'swap': snapshot['memory']['swap']['used_percent']})
+                                'swap': snapshot['memory']['swap']['used_percent'],
+                                'cores': dict(list(cpu['cores'].items())[:32]),
+                                'cpu_pressure': (cpu.get('pressure_percent') or {}).get('some',{}).get('avg300'),
+                                'memory_pressure': (snapshot['memory']['pressure_percent'].get('memory') or {}).get('some',{}).get('avg300'),
+                                'io_pressure': (snapshot['memory']['pressure_percent'].get('io') or {}).get('some',{}).get('avg300')})
                 persist = list(HISTORY)
         if persist is not None:
             updated = merge_archive(ARCHIVE, persist)
@@ -78,7 +83,7 @@ def collect_app_stats():
 def collect_storage():
     token = os.environ.get('SUPERVISOR_TOKEN', '')
     while True:
-        report = {'sampled_at': time.time(), 'filesystem': filesystem_usage(), 'backups': backup_inventory(token), 'attribution': supervisor_disk_usage(token), 'hardware': hardware_snapshot()}
+        report = {'sampled_at': time.time(), 'filesystem': filesystem_usage(), 'backups': backup_inventory(token), 'attribution': supervisor_disk_usage(token), 'hardware': hardware_snapshot(), 'visible_files': scan_usage('/data')}
         with LOCK:
             STORAGE.update(report)
         time.sleep(300)
@@ -119,7 +124,7 @@ class Handler(BaseHTTPRequestHandler):
                            '/api/incidents': lambda: INCIDENTS,
                            '/api/apps': lambda: APPS,
                            '/api/storage': lambda: STORAGE,
-                           '/api/export': lambda: {'schema_version': 1, 'exported_at': time.time(), 'health': CACHE, 'history': list(HISTORY), 'incidents': INCIDENTS, 'apps': APPS, 'storage': STORAGE}}[self.path]()
+                           '/api/export': lambda: {'schema_version': 1, 'exported_at': time.time(), 'health': CACHE, 'history': list(HISTORY), 'incidents': INCIDENTS, 'apps': APPS, 'storage': {k:v for k,v in STORAGE.items() if k != 'visible_files'}}}[self.path]()
                 data = json.dumps(payload, allow_nan=False).encode()
             return self.reply(200, data)
         return self.reply(404, b'{"error":"Not found"}')

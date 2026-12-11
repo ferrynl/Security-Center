@@ -40,13 +40,19 @@ function drawHistory(history){
     for(let i=0;i<=4;i++){const x=left+(right-left)*i/4;const minutes=Math.round(range*(4-i)/240);ctx.fillText(i===4?'Now':(range>86400?(minutes/1440).toFixed(1)+'d ago':minutes+'m ago'),Math.min(x,right-43),bottom+20);}
     const points=history.filter(p=>p.sampled_at>=start&&p.sampled_at<=end);
     el("chart-note").textContent=points.length<2?"Collecting history. More samples are needed for trend lines.":points.length+" samples · gaps indicate missing measurements.";
-    for(const [key,color] of [["cpu","#1769d1"],["ram","#087d65"],["swap","#c78621"]]){
+    const mode=el("trend-series").value;
+    const palette=["#1769d1","#087d65","#c78621","#8338b0","#bd3049","#356b78"];
+    const keys=mode==="pressure"?["cpu_pressure","memory_pressure","io_pressure"]:mode==="cores"?[...new Set(points.flatMap(p=>Object.keys(p.cores??{})))].slice(0,32):["cpu","ram","swap"];
+    el("trend-legend").textContent=keys.join(" · ");
+    const valueOf=(point,key)=>mode==="cores"?point.cores?.[key]:point[key];
+    for(const [index,key] of keys.entries()){const color=palette[index%palette.length];
       ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=2;ctx.beginPath();let previous=null;
-      for(const point of points){const value=point[key];if(typeof value!=="number"){previous=null;continue;}const x=left+(point.sampled_at-start)*(right-left)/range,y=bottom-value*(bottom-top)/100;
+      for(const point of points){const value=valueOf(point,key);if(typeof value!=="number"){previous=null;continue;}const x=left+(point.sampled_at-start)*(right-left)/range,y=bottom-value*(bottom-top)/100;
       if(previous!==null&&point.sampled_at-previous<(range>86400?7200:180))ctx.lineTo(x,y);else ctx.moveTo(x,y);previous=point.sampled_at;}ctx.stroke();
-      if(points.length===1&&typeof points[0][key]==="number"){const p=points[0];ctx.beginPath();ctx.arc(left+(p.sampled_at-start)*(right-left)/range,bottom-p[key]*(bottom-top)/100,3,0,Math.PI*2);ctx.fill();}
+      if(points.length===1&&typeof valueOf(points[0],key)==="number"){const p=points[0];ctx.beginPath();ctx.arc(left+(p.sampled_at-start)*(right-left)/range,bottom-valueOf(p,key)*(bottom-top)/100,3,0,Math.PI*2);ctx.fill();}
     }
 }
+el('trend-series').addEventListener('change',()=>{if(lastHistory)drawHistory(lastHistory);});
 el('trend-range').addEventListener('change',()=>{if(lastHistory)drawHistory(lastHistory);});
 async function diagnostics(){
   try {
@@ -128,6 +134,10 @@ async function storageStats(){
     points.forEach((p,i)=>{if(typeof p.size_mb!=="number")return;const height=(bottom-top)*p.size_mb/max;ctx.fillStyle=i===points.length-1&&b.growth?.warning?"#b45309":"#1769d1";ctx.fillRect(left+i*width+2,bottom-height,Math.max(1,width-4),height);});
     if(!points.length){ctx.fillStyle="#52657a";ctx.fillText("No backup data available",left,top+24);}
     else {ctx.fillStyle="#52657a";ctx.fillText("Older",left,bottom+20);ctx.fillText("Latest",right-40,bottom+20);}
+    const files=d.visible_files??{};
+    const lines=[files.status??"Unavailable"];
+    if(typeof files.bytes==="number"){lines.push("Visible logical size: "+gib(files.bytes),"Database candidates: "+gib(files.database_candidate_bytes),"Archive candidates: "+gib(files.archive_candidate_bytes));for(const item of files.largest??[])lines.push(item.path+" · "+gib(item.bytes));}
+    el("visible-files").replaceChildren(...lines.map(line=>{const p=document.createElement("p");p.textContent=line;return p;}));
     const attr=d.attribution??{};
     el("disk-breakdown").replaceChildren(...(attr.items??[]).map(item=>{const p=document.createElement("p");p.textContent=item.category+" · "+gib(item.used_bytes);return p;}));
     if(!attr.items?.length)el("disk-breakdown").textContent="Category data unavailable. No additional host permissions have been requested.";

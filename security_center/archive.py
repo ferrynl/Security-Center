@@ -3,7 +3,7 @@ import math
 import time
 from .history import load_history, save_history
 
-KEYS = ("cpu", "ram", "swap")
+KEYS = ("cpu", "ram", "swap", "cpu_pressure", "memory_pressure", "io_pressure")
 
 def hourly_sample(rows, now=None):
     now = time.time() if now is None else now
@@ -14,7 +14,15 @@ def hourly_sample(rows, now=None):
     result = {"sampled_at": hour-1800}
     for key in KEYS:
         values = [r[key] for r in selected if type(r.get(key)) in (int,float) and math.isfinite(r[key])]
-        result[key] = round(sum(values)/len(values),2) if values else None
+        if values or key in ("cpu", "ram", "swap"):
+            result[key] = round(sum(values)/len(values),2) if values else None
+    cores = {}
+    for row in selected:
+        for key, value in row.get("cores", {}).items():
+            if type(value) in (int,float) and math.isfinite(value):
+                cores.setdefault(key, []).append(value)
+    if cores:
+        result["cores"] = {k:round(sum(v)/len(v),2) for k,v in list(cores.items())[:32]}
     return result
 
 def load_archive(path, now=None):
