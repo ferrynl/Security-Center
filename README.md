@@ -23,3 +23,11 @@ The host must restrict report generation and download to authorized administrato
 
 ## Status
 0.1.0 development scaffold. Not yet integrated into consuming applications.
+
+## System health development (target 0.2.0)
+
+- `cpu_snapshot(previous)`: nonblocking CPU counters, utilization, load and pressure. First sample has unknown utilization.
+- `memory_snapshot()`: RAM availability, swap and memory/I/O pressure; unavailable metrics are null.
+- `analyze_logs(lines, source)`: bounded classification of caller-supplied log lines, returning only categories, severity and timestamps. Counts are pattern matches, not unique incidents.
+
+These APIs do not fetch Supervisor logs, provide a dashboard, store history or change system state. App adapters must enforce administrator authorization, bounded fetches, retention and polling; no Docker socket or extra privileges are required for these helpers. Procfs scope may differ from container limits. This is development code, not a published 0.2.0 release.
