@@ -2,14 +2,25 @@ name: Standalone Pro acceptance
 on:
   push:
     branches: [main]
-    paths: ['standalone/**', 'security_center/**', '.github/workflows/standalone.yml']
+    paths: ['standalone/**', 'security_center/**', 'tests/browser_acceptance.py', '.github/workflows/standalone.yml']
   pull_request:
-    paths: ['standalone/**', 'security_center/**', '.github/workflows/standalone.yml']
+    paths: ['standalone/**', 'security_center/**', 'tests/browser_acceptance.py', '.github/workflows/standalone.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m pip install playwright==1.51.0
+      - run: python3 -m playwright install --with-deps chromium
+      - run: python3 tests/browser_acceptance.py
   native:
+    needs: browser
     strategy:
       fail-fast: false
       matrix:
