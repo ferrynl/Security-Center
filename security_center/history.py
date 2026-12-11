@@ -1,0 +1,61 @@
+"""Bounded local history with atomic replacement and explicit failure."""
+import json
+import math
+import os
+import tempfile
+import time
+from pathlib import Path
+
+LIMIT = 1440
+MAX_BYTES = 512 * 1024
+
+
+def load_history(path, now=None):
+    now = time.time() if now is None else now
+    try:
+        with Path(path).open("rb") as stream:
+            raw = stream.read(MAX_BYTES + 1)
+        if len(raw) > MAX_BYTES:
+            return []
+        rows = json.loads(raw)
+        if not isinstance(rows, list):
+            return []
+        result = []
+        for row in rows[-LIMIT:]:
+            if not isinstance(row, dict):
+                continue
+            stamp = row.get("sampled_at")
+            if type(stamp) not in (int, float) or not now-86400 <= stamp <= now:
+                continue
+            safe = {"sampled_at": stamp}
+            for key in ("cpu", "ram", "swap"):
+                value = row.get(key)
+                safe[key] = value if type(value) in (int, float) and math.isfinite(value) and 0 <= value <= 100 else None
+            result.append(safe)
+        return sorted(result, key=lambda x: x["sampled_at"])
+    except (OSError, ValueError, UnicodeError):
+        return []
+
+
+def save_history(path, rows):
+    path = Path(path)
+    tmp = None
+    try:
+        raw = json.dumps(list(rows)[-LIMIT:], allow_nan=False).encode()
+        if len(raw) > MAX_BYTES:
+            return False
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+            tmp = stream.name
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, path)
+        return True
+    except (OSError, ValueError):
+        return False
+    finally:
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass

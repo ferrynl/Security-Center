@@ -20,6 +20,7 @@ async function refresh() {
     }));
     el("load").textContent = Object.entries(d.cpu?.load_average ?? {}).map(([k,v]) => k + ": " + v).join(" / ") || "Unavailable";
     el("status").textContent = d.sampled_at ? "Last sample: " + new Date(d.sampled_at * 1000).toLocaleTimeString() : "Collecting first sample";
+    if(d.history_storage==="unavailable") el("status").textContent += " · History storage unavailable";
   } catch { el("status").textContent = "Diagnostics unavailable; previous values may be stale."; }
   finally { setTimeout(refresh, 15000); }
 }

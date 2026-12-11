@@ -9,11 +9,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from security_center import cpu_snapshot, memory_snapshot
 from security_center.supervisor import fetch_incidents
+from security_center.history import load_history, save_history
 
 INGRESS = ipaddress.ip_address("172.30.32.2")
 LOCK = threading.Lock()
 CACHE = {}
-HISTORY = deque(maxlen=1440)
+HISTORY_PATH = Path(os.environ.get('SC_HISTORY_PATH', '/data/history.json'))
+HISTORY = deque(load_history(HISTORY_PATH), maxlen=1440)
 INCIDENTS = {}
 LOG_INTERVAL = 300
 PAGE = Path(__file__).with_name("index.html").read_bytes()
@@ -24,14 +26,19 @@ def collect():
     while True:
         cpu, previous = cpu_snapshot(previous)
         snapshot = {"cpu": cpu, "memory": memory_snapshot(), "sampled_at": time.time()}
+        persist = None
         with LOCK:
-            CACHE.clear()
             CACHE.update(snapshot)
             if not HISTORY or snapshot['sampled_at'] - HISTORY[-1]['sampled_at'] >= 60:
                 HISTORY.append({'sampled_at': snapshot['sampled_at'],
                                 'cpu': cpu['utilization_percent'],
                                 'ram': snapshot['memory']['ram']['used_percent'],
                                 'swap': snapshot['memory']['swap']['used_percent']})
+                persist = list(HISTORY)
+        if persist is not None:
+            saved = save_history(HISTORY_PATH, persist)
+            with LOCK:
+                CACHE['history_storage'] = 'ok' if saved else 'unavailable'
         time.sleep(10)
 
 

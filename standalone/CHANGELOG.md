@@ -1,0 +1,9 @@
+# Changelog
+
+## 0.2.0 (unreleased)
+- Standalone administrator ingress dashboard with CPU, memory, swap and pressure.
+- Bounded categorized Supervisor log collection and sanitized export.
+- Atomic local resource history with a 24-hour retention window.
+- Native AMD64 and ARM64 acceptance and vulnerability checks.
+- No changes to permissions of embedded applications.
+- Real Home Assistant storage and Supervisor permission acceptance pending.
