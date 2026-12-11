@@ -43,3 +43,8 @@ Target dates are planning goals, not release guarantees.
 ### Phase 4 — December 25–31
 - [ ] Mobile polish, Dutch/English, light/dark themes, accessibility and performance checks.
 - [ ] Stable release only after HAOS acceptance; pinned prebuilt images and rollback guidance.
+
+### Phase 2 validation notes
+- Per-app storage uses Supervisor disk accounting (six-hour interval); real HAOS validation required.
+- Daily database growth is currently limited to the Pro app's visible data; other app databases need independently scoped measurements.
+- Disk lifetime uses the Supervisor estimate; full SMART attributes require a separately reviewed collector and are not implemented.

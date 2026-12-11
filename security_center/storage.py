@@ -52,20 +52,53 @@ def backup_inventory(token, reader=get_data):
             "backups": rows, "growth": growth,
             "size_scope": "Supervisor reported size in MB; not sum of physical storage copies"}
 
+def byte_value(value):
+    return value if type(value) is int and 0 <= value <= 2**63-1 else None
+
+
 def supervisor_disk_usage(token, reader=get_data):
-    """Use Supervisor's own disk accounting; do not mount host files or walk directories."""
-    data = reader("/host/disks/usage", token)
-    result = {"status": "unavailable", "items": [],
-              "scope": "Supervisor reported disk usage; not container image sizes"}
-    if not isinstance(data, dict):
+    """Read Supervisor disk tree. Caller schedules this expensive host calculation sparingly."""
+    from .apps import SLUG
+    data = reader("/host/disks/default/usage?max_depth=2", token)
+    result = {"status": "unavailable", "items": [], "apps": [],
+              "scope": "Supervisor reported allocated disk categories; app data and config only"}
+    if not isinstance(data, dict) or not isinstance(data.get("children"), list):
         return result
-    # Accept only explicitly named numeric categories. Unknown schemas remain unavailable.
-    for key in ("system", "addons", "homeassistant", "backup", "backups", "media", "share", "ssl"):
-        value = data.get(key)
-        value = value.get("used_bytes") if isinstance(value, dict) else None
-        if type(value) in (int, float) and math.isfinite(value) and 0 <= value <= 2**63-1:
-            result["items"].append({"category": key, "used_bytes": value})
+    aliases = {"addons_data":"apps_data", "addons_config":"apps_config"}
+    categories = ("system", "apps_data", "apps_config", "homeassistant", "backup", "media", "share", "ssl")
+    apps = {}
+    seen = set()
+    for node in data["children"][:64]:
+        if not isinstance(node, dict) or not isinstance(node.get("id"), str):
+            continue
+        key = aliases.get(node["id"], node["id"])
+        value = byte_value(node.get("used_bytes"))
+        if key not in categories or key in seen or value is None:
+            continue
+        seen.add(key)
+        result["items"].append({"category":key,"used_bytes":value})
+        if key not in ("apps_data","apps_config") or not isinstance(node.get("children"),list):
+            continue
+        for child in node["children"][:128]:
+            if not isinstance(child,dict):
+                continue
+            slug = child.get("id")
+            size = byte_value(child.get("used_bytes"))
+            if isinstance(slug,str) and SLUG.fullmatch(slug) and size is not None:
+                apps.setdefault(slug,{})[key]=size
+    result["apps"] = [{"slug":slug,"data_bytes":parts.get("apps_data"),"config_bytes":parts.get("apps_config"),
+                       "reported_bytes":sum(parts.values())}
+                      for slug,parts in sorted(apps.items(),key=lambda x:sum(x[1].values()),reverse=True)[:128]]
     if result["items"]:
-        result["status"] = "reported"
-        result["unit"] = "bytes"
+        result["status"]="reported"
+        result["unit"]="bytes"
     return result
+
+
+def disk_health(token, reader=get_data):
+    data = reader("/host/info",token)
+    value = data.get("disk_life_time") if isinstance(data,dict) else None
+    if type(value) not in (int,float) or not math.isfinite(value) or not 0<=value<=100:
+        return {"status":"unavailable","lifetime_used_percent":None,"scope":"Supervisor data-disk lifetime estimate; not full SMART"}
+    return {"status":"reported","lifetime_used_percent":value,
+            "warning":value>=80,"scope":"Supervisor data-disk lifetime estimate; not full SMART"}

@@ -13,8 +13,9 @@ from security_center.history import load_history, save_history
 from security_center.apps import collect_apps
 from security_center.hardware import hardware_snapshot
 from security_center.local_usage import scan_usage
+from security_center.daily_storage import record_daily
 from security_center.archive import load_archive, merge_archive
-from security_center.storage import filesystem_usage, backup_inventory, supervisor_disk_usage
+from security_center.storage import filesystem_usage, backup_inventory, supervisor_disk_usage, disk_health
 
 INGRESS = ipaddress.ip_address("172.30.32.2")
 LOCK = threading.Lock()
@@ -82,8 +83,15 @@ def collect_app_stats():
 
 def collect_storage():
     token = os.environ.get('SUPERVISOR_TOKEN', '')
+    attribution = {'status':'collecting','items':[],'apps':[]}
+    next_probe = 0
     while True:
-        report = {'sampled_at': time.time(), 'filesystem': filesystem_usage(), 'backups': backup_inventory(token), 'attribution': supervisor_disk_usage(token), 'hardware': hardware_snapshot(), 'visible_files': scan_usage('/data')}
+        if time.monotonic() >= next_probe:
+            next_probe = time.monotonic() + 21600
+            attribution = supervisor_disk_usage(token)
+        visible = scan_usage('/data')
+        daily = record_daily(HISTORY_PATH.with_name('daily-storage.json'), visible)
+        report = {'sampled_at': time.time(), 'filesystem': filesystem_usage(), 'backups': backup_inventory(token), 'attribution': attribution, 'hardware': hardware_snapshot(), 'visible_files': visible, 'daily_database': daily, 'disk_health': disk_health(token)}
         with LOCK:
             STORAGE.update(report)
         time.sleep(300)

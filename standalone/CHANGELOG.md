@@ -13,3 +13,5 @@
 - Add bounded hourly 30-day CPU/RAM/swap archive, chart inspection, app sorting and visible CPU hardware sensors.
 
 - Add bounded core and pressure history and local app data inventory with explicit scope. File paths excluded from diagnostic exports.
+
+- Parse Supervisor storage tree for per-app data/config usage, at most every six hours. Add bounded daily local database observations and Supervisor SSD lifetime estimate; full SMART remains unavailable without a separate privileged collector.

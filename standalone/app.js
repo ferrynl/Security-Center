@@ -139,6 +139,13 @@ async function storageStats(){
     if(typeof files.bytes==="number"){lines.push("Visible logical size: "+gib(files.bytes),"Database candidates: "+gib(files.database_candidate_bytes),"Archive candidates: "+gib(files.archive_candidate_bytes));for(const item of files.largest??[])lines.push(item.path+" · "+gib(item.bytes));}
     el("visible-files").replaceChildren(...lines.map(line=>{const p=document.createElement("p");p.textContent=line;return p;}));
     const attr=d.attribution??{};
+    const appLines=(attr.apps??[]).map(item=>item.slug+" · "+gib(item.reported_bytes)+" · data "+gib(item.data_bytes)+" · config "+gib(item.config_bytes));
+    const daily=d.daily_database??{};
+    const dailyLines=[daily.delta_bytes==null?"Daily change unavailable: need two consecutive complete days":"Daily change: "+(daily.delta_bytes>=0?"+":"")+(daily.delta_bytes/1048576).toFixed(2)+" MiB",...(daily.rows??[]).map(row=>row.day+" · "+(row.database_bytes/1048576).toFixed(2)+" MiB")];
+    const health=d.disk_health??{};
+    for(const [id,lines] of [["app-storage",appLines.length?appLines:["Per-app storage unavailable"]],["daily-storage",dailyLines],["disk-health",[health.lifetime_used_percent==null?"Lifetime estimate unavailable on this device":fmt(health.lifetime_used_percent)+" estimated lifetime used"+(health.warning?" · Warning":"")]]]){
+      el(id).replaceChildren(...lines.map(line=>{const p=document.createElement("p");p.textContent=line;return p;}));
+    }
     el("disk-breakdown").replaceChildren(...(attr.items??[]).map(item=>{const p=document.createElement("p");p.textContent=item.category+" · "+gib(item.used_bytes);return p;}));
     if(!attr.items?.length)el("disk-breakdown").textContent="Category data unavailable. No additional host permissions have been requested.";
     const rows=(b.backups??[]).map(item=>{const p=document.createElement("p");p.textContent=new Date(item.date).toLocaleString()+" · "+item.type+" · "+(typeof item.size_mb==="number"?item.size_mb.toFixed(1)+" MB":"Size unavailable");return p;});
