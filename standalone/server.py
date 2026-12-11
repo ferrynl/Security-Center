@@ -74,10 +74,12 @@ def collect_logs():
 def collect_app_stats():
     token = os.environ.get('SUPERVISOR_TOKEN', '')
     while True:
-        report = collect_apps(token)
-        with LOCK:
-            APPS.clear()
-            APPS.update({'sampled_at': time.time(), **report})
+        def publish(report):
+            with LOCK:
+                APPS.clear()
+                APPS.update({'sampled_at': time.time(), **report})
+        report = collect_apps(token, progress=publish)
+        publish(report)
         time.sleep(120)
 
 

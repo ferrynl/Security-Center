@@ -24,10 +24,22 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(result["report"]["counts"]["oom"], 1)
         self.assertNotIn("SECRET", str(result))
         self.assertNotIn("TOKEN", str(result))
-        self.assertEqual(conn.request.call_args.args[:2], ("GET", "/host/logs/boots/-1"))
+        self.assertEqual(conn.request.call_args.args[:2], ("GET", "/host/logs/boots/-1?lines=1000&no_colors=1"))
         conn.close.assert_called_once()
 
     @patch("security_center.supervisor.http.client.HTTPConnection")
     def test_permission_denied(self, factory):
         factory.return_value.getresponse.return_value.status = 403
         self.assertEqual(fetch_incidents("core", "TOKEN")["reason"], "http_403")
+
+    @patch("security_center.supervisor.http.client.HTTPConnection")
+    def test_journal_query_for_every_source(self, factory):
+        for source in ("core","host","supervisor","addon"):
+            conn=factory.return_value
+            response=MagicMock(status=200)
+            response.read1.side_effect=[b"test",b""]
+            conn.getresponse.return_value=response
+            self.assertEqual(fetch_incidents(source,"TOKEN",addon="test_app")["status"],"ok")
+            args=conn.request.call_args
+            self.assertTrue(args.args[1].endswith("?lines=1000&no_colors=1"))
+            self.assertNotIn("Range",args.kwargs["headers"])

@@ -26,8 +26,8 @@ def fetch_incidents(source, token, *, boot=0, addon=None):
     connection = http.client.HTTPConnection("supervisor", timeout=5)
     try:
         deadline = time.monotonic() + 10
-        connection.request("GET", path, headers={"Authorization": "Bearer " + token,
-                           "Accept": "text/x-log", "Range": "entries=-1000:"})
+        connection.request("GET", path + "?lines=1000&no_colors=1", headers={"Authorization": "Bearer " + token,
+                           "Accept": "text/x-log"})
         response = connection.getresponse()
         if response.status not in (200, 206):
             return {"status": "unavailable", "reason": "http_" + str(response.status), "report": None}

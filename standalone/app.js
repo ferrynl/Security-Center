@@ -101,15 +101,18 @@ async function appStats(){
     if(!r.ok)throw new Error();
     const d=await r.json();
     el("tunnel").textContent="Cloudflare: "+(d.tunnel??"unknown")+" (add-on state only)";
-    appRows=d.apps??[];renderApps();
+    appRows=d.apps??[];renderApps();el("app-status").textContent="Statistics: "+(d.status??"collecting");
     if(!d.apps?.length)el("apps").textContent="App statistics: "+(d.status??"collecting");
   }catch{el("apps").textContent="App statistics unavailable";el("tunnel").textContent="Tunnel state unknown";}
-  finally{setTimeout(appStats,120000);}
+  finally{setTimeout(appStats,10000);}
 }
 appStats();
 
 function navigate(){const links=[...document.querySelectorAll("nav a")];const active=links.find(a=>a.hash===location.hash)||links[0];for(const link of links){const selected=link===active;el(link.hash.slice(1)).hidden=!selected;if(selected)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");}el("page-title").textContent=active.textContent;}
-window.addEventListener("hashchange",navigate);navigate();
+window.addEventListener("hashchange",()=>{navigate();closeMenu();});navigate();
+function closeMenu(){el("main-nav").classList.remove("open");el("menu-toggle").setAttribute("aria-expanded","false");}
+el("menu-toggle").addEventListener("click",()=>{const open=el("main-nav").classList.toggle("open");el("menu-toggle").setAttribute("aria-expanded",String(open));});
+for(const link of document.querySelectorAll("#main-nav a"))link.addEventListener("click",closeMenu);
 
 async function storageStats(){
   try{
@@ -127,13 +130,13 @@ async function storageStats(){
     ctx.clearRect(0,0,chart.width,chart.height);
     const points=(b.backups??[]).slice(0,20).reverse();
     const max=Math.max(1,...points.map(p=>p.size_mb??0));
-    const top=18,bottom=chart.height-32,left=62,right=chart.width-12;
-    ctx.font="12px system-ui";ctx.fillStyle="#52657a";
+    const top=18,bottom=chart.height-32,left=85,right=chart.width-12;
+    ctx.font="18px system-ui";ctx.fillStyle="#52657a";
     for(let i=0;i<=4;i++){const y=bottom-(bottom-top)*i/4;ctx.strokeStyle="#dce5ef";ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();ctx.fillText((max*i/4/1000).toFixed(1)+" GB",2,y+4);}
     const width=(right-left)/Math.max(1,points.length);
-    points.forEach((p,i)=>{if(typeof p.size_mb!=="number")return;const height=(bottom-top)*p.size_mb/max;ctx.fillStyle=i===points.length-1&&b.growth?.warning?"#b45309":"#1769d1";ctx.fillRect(left+i*width+2,bottom-height,Math.max(1,width-4),height);});
+    points.forEach((p,i)=>{if(typeof p.size_mb!=="number")return;const height=(bottom-top)*p.size_mb/max;ctx.fillStyle=i>0&&typeof points[i-1].size_mb==="number"&&p.size_mb>=1.5*points[i-1].size_mb?"#b45309":"#1769d1";ctx.fillRect(left+i*width+2,bottom-height,Math.max(1,width-4),height);});
     if(!points.length){ctx.fillStyle="#52657a";ctx.fillText("No backup data available",left,top+24);}
-    else {ctx.fillStyle="#52657a";ctx.fillText("Older",left,bottom+20);ctx.fillText("Latest",right-40,bottom+20);}
+    else {ctx.fillStyle="#52657a";ctx.fillText("Older",left,bottom+20);ctx.fillText("Latest",right-55,bottom+20);}
     const files=d.visible_files??{};
     const lines=[files.status??"Unavailable"];
     if(typeof files.bytes==="number"){lines.push("Visible logical size: "+gib(files.bytes),"Database candidates: "+gib(files.database_candidate_bytes),"Archive candidates: "+gib(files.archive_candidate_bytes));for(const item of files.largest??[])lines.push(item.path+" · "+gib(item.bytes));}

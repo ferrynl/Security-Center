@@ -15,3 +15,5 @@
 - Add bounded core and pressure history and local app data inventory with explicit scope. File paths excluded from diagnostic exports.
 
 - Parse Supervisor storage tree for per-app data/config usage, at most every six hours. Add bounded daily local database observations and Supervisor SSD lifetime estimate; full SMART remains unavailable without a separate privileged collector.
+
+- Fix journal query syntax, publish app inventory before stats, improve mobile menu and backup chart peak highlighting (#8).

@@ -41,7 +41,7 @@ def number(value):
     return value if type(value) in (int, float) and math.isfinite(value) and value >= 0 else None
 
 
-def collect_apps(token, reader=get_data):
+def collect_apps(token, reader=get_data, progress=None):
     inventory = reader("/addons", token)
     if not isinstance(inventory, dict) or not isinstance(inventory.get("addons"), list):
         return {"status": "unavailable", "apps": [], "tunnel": "unknown"}
@@ -52,12 +52,31 @@ def collect_apps(token, reader=get_data):
         slug = app["slug"]
         state = app.get("state")
         state = state if state in ("started", "stopped", "error", "unknown") else "unknown"
-        stats = reader("/addons/" + slug + "/stats", token) if state == "started" else None
+        stats = None
         stats = stats if isinstance(stats, dict) else {}
         rows.append({"slug": slug, "state": state, "cpu_percent": number(stats.get("cpu_percent")),
                      "memory_bytes": number(stats.get("memory_usage")),
                      "memory_percent": number(stats.get("memory_percent"))})
-        if "cloudflared" in slug.lower():
+        if "cloudflare" in slug.lower():
             tunnel = "app_" + state
-    return {"status": "partial" if len(valid)>MAX_APPS else "ok", "apps": rows, "tunnel": tunnel,
+    def publish(status):
+        return {"status":status,"apps":[dict(row) for row in rows],"tunnel":tunnel,"tunnel_scope":"add-on process state only; public tunnel connectivity not verified"}
+    if progress:
+        progress(publish("collecting_stats"))
+    deadline=time.monotonic()+25
+    incomplete=False
+    for row in rows:
+        if row["state"]!="started":
+            continue
+        if time.monotonic()>=deadline:
+            incomplete=True
+            break
+        stats=reader("/addons/"+row["slug"]+"/stats",token)
+        if isinstance(stats,dict):
+            row.update(cpu_percent=number(stats.get("cpu_percent")),memory_bytes=number(stats.get("memory_usage")),memory_percent=number(stats.get("memory_percent")))
+        else:
+            incomplete=True
+        if progress:
+            progress(publish("collecting_stats"))
+    return {"status": "partial" if incomplete or len(valid)>MAX_APPS else "ok", "apps": rows, "tunnel": tunnel,
             "tunnel_scope": "add-on process state only; public tunnel connectivity not verified"}
