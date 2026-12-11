@@ -37,13 +37,13 @@ function drawHistory(history){
     ctx.font="12px system-ui";ctx.fillStyle="#52657a";ctx.strokeStyle="#dce5ef";
     for(let v=0;v<=100;v+=25){const y=bottom-v*(bottom-top)/100;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();ctx.fillText(v+"%",8,y+4);}
     const range=Number(el('trend-range').value),end=Date.now()/1000,start=end-range;
-    for(let i=0;i<=4;i++){const x=left+(right-left)*i/4;const minutes=Math.round(range*(4-i)/240);ctx.fillText(i===4?'Now':minutes+'m ago',Math.min(x,right-43),bottom+20);}
+    for(let i=0;i<=4;i++){const x=left+(right-left)*i/4;const minutes=Math.round(range*(4-i)/240);ctx.fillText(i===4?'Now':(range>86400?(minutes/1440).toFixed(1)+'d ago':minutes+'m ago'),Math.min(x,right-43),bottom+20);}
     const points=history.filter(p=>p.sampled_at>=start&&p.sampled_at<=end);
     el("chart-note").textContent=points.length<2?"Collecting history. More samples are needed for trend lines.":points.length+" samples · gaps indicate missing measurements.";
     for(const [key,color] of [["cpu","#1769d1"],["ram","#087d65"],["swap","#c78621"]]){
       ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=2;ctx.beginPath();let previous=null;
       for(const point of points){const value=point[key];if(typeof value!=="number"){previous=null;continue;}const x=left+(point.sampled_at-start)*(right-left)/range,y=bottom-value*(bottom-top)/100;
-      if(previous!==null&&point.sampled_at-previous<180)ctx.lineTo(x,y);else ctx.moveTo(x,y);previous=point.sampled_at;}ctx.stroke();
+      if(previous!==null&&point.sampled_at-previous<(range>86400?7200:180))ctx.lineTo(x,y);else ctx.moveTo(x,y);previous=point.sampled_at;}ctx.stroke();
       if(points.length===1&&typeof points[0][key]==="number"){const p=points[0];ctx.beginPath();ctx.arc(left+(p.sampled_at-start)*(right-left)/range,bottom-p[key]*(bottom-top)/100,3,0,Math.PI*2);ctx.fill();}
     }
 }
@@ -80,15 +80,22 @@ el("export").addEventListener("click",async()=>{
 });
 diagnostics();
 
+let appRows=[];
+function renderApps(){
+ const key=el("app-sort").value;
+ const sorted=[...appRows].sort((a,b)=>key==="slug"?a.slug.localeCompare(b.slug):(b[key]??-1)-(a[key]??-1));
+ el("apps").replaceChildren(...sorted.map(app=>{
+ const p=document.createElement("p");p.textContent=app.slug+" · "+app.state+" · CPU "+fmt(app.cpu_percent)+" · RAM "+(typeof app.memory_bytes==="number"?(app.memory_bytes/1048576).toFixed(1)+" MiB":"Unavailable");return p;
+ }));
+}
+el("app-sort").addEventListener("change",renderApps);
 async function appStats(){
   try{
     const r=await fetch("api/apps",{cache:"no-store"});
     if(!r.ok)throw new Error();
     const d=await r.json();
     el("tunnel").textContent="Cloudflare: "+(d.tunnel??"unknown")+" (add-on state only)";
-    el("apps").replaceChildren(...(d.apps??[]).map(app=>{
-      const p=document.createElement("p");p.textContent=app.slug+" · "+app.state+" · CPU "+fmt(app.cpu_percent)+" · RAM "+(typeof app.memory_bytes==="number"?(app.memory_bytes/1048576).toFixed(1)+" MiB":"Unavailable");return p;
-    }));
+    appRows=d.apps??[];renderApps();
     if(!d.apps?.length)el("apps").textContent="App statistics: "+(d.status??"collecting");
   }catch{el("apps").textContent="App statistics unavailable";el("tunnel").textContent="Tunnel state unknown";}
   finally{setTimeout(appStats,120000);}
@@ -103,6 +110,8 @@ async function storageStats(){
     const r=await fetch("api/storage",{cache:"no-store"});
     if(!r.ok)throw new Error();
     const d=await r.json(), disk=d.filesystem??{}, b=d.backups??{};
+    const hw=d.hardware??{};
+    el("hardware-detail").textContent=(hw.cpu_model??"CPU model unavailable")+" · "+(hw.architecture??"Unknown architecture")+" · "+(hw.average_mhz==null?"Frequency unavailable":hw.average_mhz+" MHz")+" · "+(hw.cpu_temperature_c==null?"Temperature unavailable":hw.cpu_temperature_c+" °C");
     const gib=v=>typeof v==="number"?(v/1073741824).toFixed(1)+" GiB":"Unavailable";
     for(const [id,key] of [["disk-total","total_bytes"],["disk-used","used_bytes"],["disk-free","free_bytes"]])el(id).textContent=gib(disk[key]);
     el("disk-meter").hidden=typeof disk.used_percent!=="number";el("disk-meter").value=disk.used_percent??0;
@@ -128,3 +137,6 @@ async function storageStats(){
   finally{setTimeout(storageStats,300000);}
 }
 storageStats();
+
+el("history").addEventListener("pointermove",e=>{if(!lastHistory?.length)return;const rect=e.currentTarget.getBoundingClientRect();const fraction=Math.max(0,Math.min(1,((e.clientX-rect.left)/rect.width*800-48)/736));const range=Number(el("trend-range").value), target=Date.now()/1000-range*(1-fraction);const nearest=lastHistory.reduce((a,b)=>Math.abs(a.sampled_at-target)<Math.abs(b.sampled_at-target)?a:b);el("chart-hover").textContent=Math.abs(nearest.sampled_at-target)>(range>86400?3600:120)?"No sample at this time":new Date(nearest.sampled_at*1000).toLocaleString()+" · CPU "+fmt(nearest.cpu)+" · RAM "+fmt(nearest.ram)+" · Swap "+fmt(nearest.swap);});
+el("history").addEventListener("pointerleave",()=>{el("chart-hover").textContent="";});

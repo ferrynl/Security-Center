@@ -10,7 +10,7 @@ LIMIT = 1440
 MAX_BYTES = 512 * 1024
 
 
-def load_history(path, now=None):
+def load_history(path, now=None, retention=86400):
     now = time.time() if now is None else now
     try:
         with Path(path).open("rb") as stream:
@@ -25,7 +25,7 @@ def load_history(path, now=None):
             if not isinstance(row, dict):
                 continue
             stamp = row.get("sampled_at")
-            if type(stamp) not in (int, float) or not now-86400 <= stamp <= now:
+            if type(stamp) not in (int, float) or not now-retention <= stamp <= now:
                 continue
             safe = {"sampled_at": stamp}
             for key in ("cpu", "ram", "swap"):

@@ -11,6 +11,8 @@ from security_center import cpu_snapshot, memory_snapshot
 from security_center.supervisor import fetch_incidents
 from security_center.history import load_history, save_history
 from security_center.apps import collect_apps
+from security_center.hardware import hardware_snapshot
+from security_center.archive import load_archive, merge_archive
 from security_center.storage import filesystem_usage, backup_inventory, supervisor_disk_usage
 
 INGRESS = ipaddress.ip_address("172.30.32.2")
@@ -18,6 +20,8 @@ LOCK = threading.Lock()
 CACHE = {}
 HISTORY_PATH = Path(os.environ.get('SC_HISTORY_PATH', '/data/security-center/history.json'))
 HISTORY = deque(load_history(HISTORY_PATH), maxlen=1440)
+ARCHIVE_PATH = HISTORY_PATH.with_name('hourly.json')
+ARCHIVE = load_archive(ARCHIVE_PATH)
 INCIDENTS = {}
 APPS = {}
 STORAGE = {}
@@ -26,6 +30,7 @@ PAGE = Path(__file__).with_name("index.html").read_bytes()
 
 
 def collect():
+    global ARCHIVE
     previous = None
     while True:
         cpu, previous = cpu_snapshot(previous)
@@ -40,6 +45,10 @@ def collect():
                                 'swap': snapshot['memory']['swap']['used_percent']})
                 persist = list(HISTORY)
         if persist is not None:
+            updated = merge_archive(ARCHIVE, persist)
+            if updated != ARCHIVE and save_history(ARCHIVE_PATH, updated):
+                with LOCK:
+                    ARCHIVE = updated
             saved = save_history(HISTORY_PATH, persist)
             with LOCK:
                 CACHE['history_storage'] = 'ok' if saved else 'unavailable'
@@ -69,7 +78,7 @@ def collect_app_stats():
 def collect_storage():
     token = os.environ.get('SUPERVISOR_TOKEN', '')
     while True:
-        report = {'sampled_at': time.time(), 'filesystem': filesystem_usage(), 'backups': backup_inventory(token), 'attribution': supervisor_disk_usage(token)}
+        report = {'sampled_at': time.time(), 'filesystem': filesystem_usage(), 'backups': backup_inventory(token), 'attribution': supervisor_disk_usage(token), 'hardware': hardware_snapshot()}
         with LOCK:
             STORAGE.update(report)
         time.sleep(300)
@@ -106,7 +115,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ('/api/health', '/api/history', '/api/incidents', '/api/apps', '/api/storage', '/api/export'):
             with LOCK:
                 payload = {'/api/health': lambda: CACHE,
-                           '/api/history': lambda: list(HISTORY),
+                           '/api/history': lambda: sorted([r for r in ARCHIVE if not HISTORY or r['sampled_at'] < HISTORY[0]['sampled_at']] + list(HISTORY), key=lambda r:r['sampled_at']),
                            '/api/incidents': lambda: INCIDENTS,
                            '/api/apps': lambda: APPS,
                            '/api/storage': lambda: STORAGE,
