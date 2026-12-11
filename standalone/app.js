@@ -24,3 +24,46 @@ async function refresh() {
   finally { setTimeout(refresh, 15000); }
 }
 refresh();
+
+async function diagnostics() {
+  try {
+    const responses = await Promise.all(["api/history","api/incidents"].map(path => fetch(path,{cache:"no-store"})));
+    if (responses.some(r=>!r.ok)) throw new Error("Unavailable");
+    const [history, incidents] = await Promise.all(responses.map(r=>r.json()));
+    const canvas=el("history"), ctx=canvas.getContext("2d");
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    for(const [key,color] of [["cpu","#60a5fa"],["ram","#4ade80"],["swap","#fb923c"]]) {
+      ctx.strokeStyle=color; ctx.beginPath(); let active=false;
+      history.forEach((point,i)=>{
+        const value=point[key];
+        if(typeof value!=="number"){active=false;return;}
+        const x=i*canvas.width/Math.max(1,history.length-1), y=canvas.height-2-value*(canvas.height-4)/100;
+        if(active)ctx.lineTo(x,y); else ctx.moveTo(x,y);
+        active=true;
+      }); ctx.stroke();
+    }
+    const rows=[];
+    for(const [source,data] of Object.entries(incidents)){
+      const heading=document.createElement("h3"); heading.textContent=source+" · "+data.status+(data.reason?" ("+data.reason+")":""); rows.push(heading);
+      if(data.report){
+        const summary=document.createElement("p"); summary.textContent="Lines inspected: "+data.report.lines_scanned; rows.push(summary);
+        for(const event of data.report.events.slice(-20).reverse()){
+          const row=document.createElement("p"); row.textContent=event.severity+" · "+event.category+" · "+(event.timestamp??"Unknown time"); rows.push(row);
+        }
+      }
+    }
+    el("incidents").replaceChildren(...rows);
+    if(!rows.length)el("incidents").textContent="Collecting logs…";
+  } catch {el("incidents").textContent="Diagnostics unavailable";}
+  finally {setTimeout(diagnostics,60000);}
+}
+el("export").addEventListener("click",async()=>{
+  try{
+    const response=await fetch("api/export",{cache:"no-store"});
+    if(!response.ok)throw new Error("Export failed");
+    const url=URL.createObjectURL(new Blob([JSON.stringify(await response.json(),null,2)],{type:"application/json"}));
+    const a=document.createElement("a");a.href=url;a.download="security-center-diagnostics.json";a.click();URL.revokeObjectURL(url);
+    el("export-status").textContent="Diagnostic export prepared.";
+  }catch{el("export-status").textContent="Export failed.";}
+});
+diagnostics();

@@ -1,15 +1,21 @@
 """Standalone diagnostics UI. Only the Supervisor ingress proxy may connect."""
 import ipaddress
 import json
+import os
+from collections import deque
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from security_center import cpu_snapshot, memory_snapshot
+from security_center.supervisor import fetch_incidents
 
 INGRESS = ipaddress.ip_address("172.30.32.2")
 LOCK = threading.Lock()
 CACHE = {}
+HISTORY = deque(maxlen=1440)
+INCIDENTS = {}
+LOG_INTERVAL = 300
 PAGE = Path(__file__).with_name("index.html").read_bytes()
 
 
@@ -21,7 +27,22 @@ def collect():
         with LOCK:
             CACHE.clear()
             CACHE.update(snapshot)
+            if not HISTORY or snapshot['sampled_at'] - HISTORY[-1]['sampled_at'] >= 60:
+                HISTORY.append({'sampled_at': snapshot['sampled_at'],
+                                'cpu': cpu['utilization_percent'],
+                                'ram': snapshot['memory']['ram']['used_percent'],
+                                'swap': snapshot['memory']['swap']['used_percent']})
         time.sleep(10)
+
+
+def collect_logs():
+    token = os.environ.get('SUPERVISOR_TOKEN', '')
+    while True:
+        for source in ('core', 'supervisor', 'host'):
+            report = fetch_incidents(source, token)
+            with LOCK:
+                INCIDENTS[source] = {'sampled_at': time.time(), **report}
+        time.sleep(LOG_INTERVAL)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -52,13 +73,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, Path(__file__).with_name("app.js").read_bytes(), "text/javascript; charset=utf-8")
         if self.path == "/style.css":
             return self.reply(200, Path(__file__).with_name("style.css").read_bytes(), "text/css; charset=utf-8")
-        if self.path == "/api/health":
+        if self.path in ('/api/health', '/api/history', '/api/incidents', '/api/export'):
             with LOCK:
-                data = json.dumps(CACHE, allow_nan=False).encode()
+                payload = {'/api/health': lambda: CACHE,
+                           '/api/history': lambda: list(HISTORY),
+                           '/api/incidents': lambda: INCIDENTS,
+                           '/api/export': lambda: {'schema_version': 1, 'exported_at': time.time(), 'health': CACHE, 'history': list(HISTORY), 'incidents': INCIDENTS}}[self.path]()
+                data = json.dumps(payload, allow_nan=False).encode()
             return self.reply(200, data)
         return self.reply(404, b'{"error":"Not found"}')
 
 
 if __name__ == "__main__":
     threading.Thread(target=collect, daemon=True).start()
+    threading.Thread(target=collect_logs, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8099), Handler).serve_forever()
