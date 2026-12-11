@@ -1,0 +1,77 @@
+name: Standalone Pro acceptance
+on:
+  push:
+    branches: [main]
+    paths: ['standalone/**', 'security_center/**', '.github/workflows/standalone.yml']
+  pull_request:
+    paths: ['standalone/**', 'security_center/**', '.github/workflows/standalone.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: aarch64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build --pull -f standalone/Dockerfile -t security-center-pro:test .
+      - name: Verify native runtime and ingress boundary
+        run: |
+          set -euo pipefail
+          docker network create --internal --subnet 172.30.32.0/24 sc-test
+          trap 'docker rm -f sc-pro >/dev/null 2>&1 || true; docker network rm sc-test >/dev/null 2>&1 || true' EXIT
+          docker run -d --name sc-pro --network sc-test --ip 172.30.32.3 --memory 128m --cpus 0.5 --pids-limit 64 --read-only --cap-drop ALL --security-opt no-new-privileges security-center-pro:test
+          test "$(docker exec sc-pro id -u)" = 10001
+          docker run --rm -i --network sc-test --ip 172.30.32.2 --entrypoint python security-center-pro:test - <<'PY'
+          import json, time, urllib.request
+          for _ in range(30):
+              try:
+                  with urllib.request.urlopen("http://172.30.32.3:8099/api/health",timeout=2) as r:
+                      data=json.load(r)
+                      assert r.headers["Cache-Control"] == "no-store"
+                  if data.get("cpu", {}).get("utilization_percent") is not None:
+                      break
+              except OSError:
+                  pass
+              time.sleep(1)
+          else:
+              raise AssertionError("No second CPU sample")
+          assert "memory" in data
+          assert 0 <= data["cpu"]["utilization_percent"] <= 100
+          for path in ("/", "/app.js", "/style.css"):
+              with urllib.request.urlopen("http://172.30.32.3:8099"+path,timeout=2) as r:
+                  assert r.status == 200 and r.read()
+          PY
+          docker run --rm -i --network sc-test --ip 172.30.32.4 --entrypoint python security-center-pro:test - <<'PY'
+          import urllib.request, urllib.error
+          for path in ("/", "/api/health"):
+              try:
+                  urllib.request.urlopen("http://172.30.32.3:8099"+path,timeout=2)
+              except urllib.error.HTTPError as error:
+                  assert error.code == 403
+              else:
+                  raise AssertionError("Direct access accepted")
+          PY
+          python3 tools/measure_container.py sc-pro --samples 5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pro-performance-${{ matrix.arch }}
+          path: performance.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Scan exact runtime image
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          version: 'v0.77.0'
+          image-ref: security-center-pro:test
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
