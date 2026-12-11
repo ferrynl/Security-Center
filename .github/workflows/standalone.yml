@@ -28,7 +28,9 @@ jobs:
           set -euo pipefail
           docker network create --internal --subnet 172.30.32.0/24 sc-test
           trap 'docker rm -f sc-pro >/dev/null 2>&1 || true; docker network rm sc-test >/dev/null 2>&1 || true' EXIT
-          docker run -d --name sc-pro --network sc-test --ip 172.30.32.3 --memory 128m --cpus 0.5 --pids-limit 64 --read-only --cap-drop ALL --security-opt no-new-privileges security-center-pro:test
+          docker volume create sc-data
+          trap 'docker rm -f sc-pro >/dev/null 2>&1 || true; docker network rm sc-test >/dev/null 2>&1 || true; docker volume rm sc-data >/dev/null 2>&1 || true' EXIT
+          docker run -d --mount source=sc-data,target=/data --name sc-pro --network sc-test --ip 172.30.32.3 --memory 128m --cpus 0.5 --pids-limit 64 --read-only --cap-drop ALL --security-opt no-new-privileges security-center-pro:test
           test "$(docker exec sc-pro id -u)" = 10001
           docker run --rm -i --network sc-test --ip 172.30.32.2 --entrypoint python security-center-pro:test - <<'PY'
           import json, time, urllib.request
@@ -45,8 +47,12 @@ jobs:
           else:
               raise AssertionError("No second CPU sample")
           assert "memory" in data
+          assert data.get("history_storage") == "ok", data
+          with urllib.request.urlopen("http://172.30.32.3:8099/api/history",timeout=2) as r:
+              history=json.load(r)
+          assert history and history[0]["sampled_at"] > 0
           assert 0 <= data["cpu"]["utilization_percent"] <= 100
-          for path in ("/", "/app.js", "/style.css", "/api/history", "/api/incidents", "/api/export"):
+          for path in ("/", "/app.js", "/style.css", "/api/history", "/api/incidents", "/api/apps", "/api/export"):
               with urllib.request.urlopen("http://172.30.32.3:8099"+path,timeout=2) as r:
                   assert r.status == 200 and r.read()
           PY
@@ -59,6 +65,22 @@ jobs:
                   assert error.code == 403
               else:
                   raise AssertionError("Direct access accepted")
+          PY
+          docker exec sc-pro python -c 'import json; d=json.load(open("/data/history.json")); assert d; print(d[0]["sampled_at"])' > first-sample.txt
+          docker restart sc-pro
+          docker run --rm -i --network sc-test --ip 172.30.32.2 -v "$PWD/first-sample.txt:/expected:ro" --entrypoint python security-center-pro:test - <<'PY'
+          import json, time, urllib.request
+          expected=float(open("/expected").read())
+          for _ in range(20):
+              try:
+                  with urllib.request.urlopen("http://172.30.32.3:8099/api/history",timeout=2) as r:
+                      rows=json.load(r)
+                  assert any(row["sampled_at"] == expected for row in rows)
+                  break
+              except OSError:
+                  time.sleep(1)
+          else:
+              raise AssertionError("Restart persistence not verified")
           PY
           python3 tools/measure_container.py sc-pro --samples 5
       - uses: actions/upload-artifact@v4

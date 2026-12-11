@@ -1,5 +1,7 @@
 name: Security Center Pro
 version: "0.2.0"
+image: ghcr.io/ferrynl/security-center-pro-{arch}
+url: https://github.com/ferrynl/Security-Center
 slug: security_center_pro
 description: Local system health and diagnostics
 arch:

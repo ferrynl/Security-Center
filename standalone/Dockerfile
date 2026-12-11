@@ -3,6 +3,7 @@ RUN apk upgrade --no-cache \
     && python -m pip uninstall -y pip setuptools wheel \
     && rm -rf /usr/local/lib/python3.13/ensurepip \
     && python -c "import importlib.util; assert importlib.util.find_spec('pip') is None"
+RUN mkdir -p /data && chown 10001:10001 /data
 WORKDIR /app
 COPY security_center /app/security_center
 COPY standalone /app/standalone
