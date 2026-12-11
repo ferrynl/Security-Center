@@ -15,7 +15,7 @@ from security_center.apps import collect_apps
 INGRESS = ipaddress.ip_address("172.30.32.2")
 LOCK = threading.Lock()
 CACHE = {}
-HISTORY_PATH = Path(os.environ.get('SC_HISTORY_PATH', '/data/history.json'))
+HISTORY_PATH = Path(os.environ.get('SC_HISTORY_PATH', '/data/security-center/history.json'))
 HISTORY = deque(load_history(HISTORY_PATH), maxlen=1440)
 INCIDENTS = {}
 APPS = {}

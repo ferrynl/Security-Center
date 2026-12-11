@@ -21,3 +21,24 @@ See the [illustrated Security Center roadmap 2027](ROADMAP_2027.md) for the netw
 - [ ] Add independent OpenWrt reachability monitoring and a separate emergency VPN.
 - [ ] Add pre-update capacity checks (memory, CPU, disk), backup guidance and update recovery documentation.
 - [ ] Provide optional authorized router-side watchdog and Wake-on-LAN, with manual approval and no automatic hard power cycling by default.
+
+## December 2026: Pro dashboard redesign
+
+Target dates are planning goals, not release guarantees.
+
+### Phase 1 — December 11–14
+- [ ] Fix HAOS private history directory permissions (#5); confirm on real HAOS.
+- [ ] Responsive sidebar, compact health cards, clear light palette and accessible status indicators.
+- [ ] Native image, browser layout and storage regression tests.
+
+### Phase 2 — December 15–19
+- [ ] Interactive CPU/core, RAM, swap and pressure charts; 24h/7d/30d retention.
+- [ ] Hardware details, temperature and disk capacity where available; sortable app statistics.
+
+### Phase 3 — December 20–24
+- [ ] Log filters, incident timeline and persistent incident history.
+- [ ] Installed app CVE evidence, external tunnel reachability, reviewed diagnostics export.
+
+### Phase 4 — December 25–31
+- [ ] Mobile polish, Dutch/English, light/dark themes, accessibility and performance checks.
+- [ ] Stable release only after HAOS acceptance; pinned prebuilt images and rollback guidance.

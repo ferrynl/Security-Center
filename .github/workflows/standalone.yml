@@ -31,10 +31,13 @@ jobs:
           set -euo pipefail
           docker network create --internal --subnet 172.30.32.0/24 sc-test
           trap 'docker rm -f sc-pro >/dev/null 2>&1 || true; docker network rm sc-test >/dev/null 2>&1 || true' EXIT
-          docker volume create sc-data
-          trap 'docker rm -f sc-pro >/dev/null 2>&1 || true; docker network rm sc-test >/dev/null 2>&1 || true; docker volume rm sc-data >/dev/null 2>&1 || true' EXIT
-          docker run -d --mount source=sc-data,target=/data --name sc-pro --network sc-test --ip 172.30.32.3 --memory 128m --cpus 0.5 --pids-limit 64 --read-only --cap-drop ALL --security-opt no-new-privileges security-center-pro:test
-          test "$(docker exec sc-pro id -u)" = 10001
+          mkdir -p "$RUNNER_TEMP/sc-data"
+          sudo chown root:root "$RUNNER_TEMP/sc-data"
+          sudo chmod 755 "$RUNNER_TEMP/sc-data"
+          trap 'docker rm -f sc-pro >/dev/null 2>&1 || true; docker network rm sc-test >/dev/null 2>&1 || true; true' EXIT
+          docker run -d --mount type=bind,source=$RUNNER_TEMP/sc-data,target=/data --name sc-pro --network sc-test --ip 172.30.32.3 --memory 128m --cpus 0.5 --pids-limit 64 --read-only --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID --cap-add DAC_OVERRIDE --security-opt no-new-privileges security-center-pro:test
+          sleep 2
+          docker exec sc-pro python -c 'assert open("/proc/1/status").read().split("Uid:")[1].split()[0] == "10001"'
           docker run --rm -i --network sc-test --ip 172.30.32.2 --entrypoint python security-center-pro:test - <<'PY'
           import json, time, urllib.request
           for _ in range(30):
@@ -69,7 +72,7 @@ jobs:
               else:
                   raise AssertionError("Direct access accepted")
           PY
-          docker exec sc-pro python -c 'import json; d=json.load(open("/data/history.json")); assert d; print(d[0]["sampled_at"])' > first-sample.txt
+          docker exec --user 10001:10001 sc-pro python -c 'import json; d=json.load(open("/data/security-center/history.json")); assert d; print(d[0]["sampled_at"])' > first-sample.txt
           docker restart sc-pro
           docker run --rm -i --network sc-test --ip 172.30.32.2 -v "$PWD/first-sample.txt:/expected:ro" --entrypoint python security-center-pro:test - <<'PY'
           import json, time, urllib.request
