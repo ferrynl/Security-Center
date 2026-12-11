@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parents[1]/"standalone"
 NOW=datetime.now(timezone.utc).timestamp()
 FIXTURES={
 "health":{"sampled_at":NOW,"history_storage":"ok","cpu":{"utilization_percent":20,"cores":{"cpu0":20}},"memory":{"ram":{"used_percent":30},"swap":{"used_percent":10}}},
-"history":[{"sampled_at":NOW-60,"cpu":20,"ram":30,"swap":10}],
+"history":[{"sampled_at":NOW-60*i,"cpu":20+i%15,"ram":30,"swap":10} for i in range(263,0,-1)],
 "incidents":{k:{"status":"ok","report":{"lines_scanned":199,"events":[]}} for k in ("core","host","supervisor")},
 "apps":{"status":"collecting_stats","tunnel":"app_started","apps":[{"slug":"cloudflare_tunnel","state":"started","cpu_percent":1,"memory_bytes":100}]},
 "storage":{"filesystem":{"total_bytes":503266492416,"used_bytes":145000000000,"free_bytes":336000000000,"used_percent":29},"backups":{"backups":[{"date":"2026-12-11T13:00:00+01:00","size_mb":3220,"type":"partial"},{"date":"2026-12-11T10:00:00+01:00","size_mb":14136,"type":"partial"},{"date":"2026-12-11T09:00:00+01:00","size_mb":5700,"type":"partial"}],"growth":{"percent":-77.2,"warning":False}},"attribution":{"apps":[{"slug":"test_app","reported_bytes":100}]},"daily_database":{"rows":[]},"disk_health":{"lifetime_used_percent":85,"warning":True}},
@@ -54,6 +54,7 @@ with sync_playwright() as p:
         assert page.locator("#backup-chart").evaluate("""c=>{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;for(let i=0;i<d.length;i+=4)if(d[i]===180&&d[i+1]===83&&d[i+2]===9)return true;return false;}""")
         assert page.locator("#backup-chart").evaluate("c=>c.getContext('2d').font").startswith("18px")
         go("overview")
+        page.wait_for_function("""()=>{const c=document.getElementById("history");const d=c.getContext("2d").getImageData(0,0,c.width,c.height).data;for(let i=0;i<d.length;i+=4)if(d[i]===23&&d[i+1]===105&&d[i+2]===209&&d[i+3]>0)return true;return false;}""")
         page.locator("#trend-range").select_option("2592000")
         page.locator("#trend-series").select_option("pressure")
         assert not errors,errors

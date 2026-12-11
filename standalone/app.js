@@ -32,8 +32,11 @@ refresh();
 let lastHistory=null;
 function drawHistory(history){
     const canvas=el("history"), ctx=canvas.getContext("2d");
+    if(!canvas.clientWidth)return;
+    canvas.width=Math.max(300,Math.round(canvas.clientWidth));
+    canvas.height=250;
     ctx.clearRect(0,0,canvas.width,canvas.height);
-    const left=48,right=canvas.width-16,top=12,bottom=canvas.height-32;
+    const left=44,right=canvas.width-12,top=12,bottom=canvas.height-32;
     ctx.font="12px system-ui";ctx.fillStyle="#52657a";ctx.strokeStyle="#dce5ef";
     for(let v=0;v<=100;v+=25){const y=bottom-v*(bottom-top)/100;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();ctx.fillText(v+"%",8,y+4);}
     const range=Number(el('trend-range').value),end=Date.now()/1000,start=end-range;
@@ -109,7 +112,7 @@ async function appStats(){
 appStats();
 
 function navigate(){const links=[...document.querySelectorAll("nav a")];const active=links.find(a=>a.hash===location.hash)||links[0];for(const link of links){const selected=link===active;el(link.hash.slice(1)).hidden=!selected;if(selected)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");}el("page-title").textContent=active.textContent;}
-window.addEventListener("hashchange",()=>{navigate();closeMenu();});navigate();
+window.addEventListener("hashchange",()=>{navigate();closeMenu();if(lastHistory)requestAnimationFrame(()=>drawHistory(lastHistory));});navigate();
 function closeMenu(){el("main-nav").classList.remove("open");el("menu-toggle").setAttribute("aria-expanded","false");}
 el("menu-toggle").addEventListener("click",()=>{const open=el("main-nav").classList.toggle("open");el("menu-toggle").setAttribute("aria-expanded",String(open));});
 for(const link of document.querySelectorAll("#main-nav a"))link.addEventListener("click",closeMenu);
@@ -158,5 +161,7 @@ async function storageStats(){
 }
 storageStats();
 
-el("history").addEventListener("pointermove",e=>{if(!lastHistory?.length)return;const rect=e.currentTarget.getBoundingClientRect();const fraction=Math.max(0,Math.min(1,((e.clientX-rect.left)/rect.width*800-48)/736));const range=Number(el("trend-range").value), target=Date.now()/1000-range*(1-fraction);const nearest=lastHistory.reduce((a,b)=>Math.abs(a.sampled_at-target)<Math.abs(b.sampled_at-target)?a:b);el("chart-hover").textContent=Math.abs(nearest.sampled_at-target)>(range>86400?3600:120)?"No sample at this time":new Date(nearest.sampled_at*1000).toLocaleString()+" · CPU "+fmt(nearest.cpu)+" · RAM "+fmt(nearest.ram)+" · Swap "+fmt(nearest.swap);});
+el("history").addEventListener("pointermove",e=>{if(!lastHistory?.length)return;const rect=e.currentTarget.getBoundingClientRect();const fraction=Math.max(0,Math.min(1,((e.clientX-rect.left)/rect.width*e.currentTarget.width-44)/(e.currentTarget.width-56)));const range=Number(el("trend-range").value), target=Date.now()/1000-range*(1-fraction);const nearest=lastHistory.reduce((a,b)=>Math.abs(a.sampled_at-target)<Math.abs(b.sampled_at-target)?a:b);el("chart-hover").textContent=Math.abs(nearest.sampled_at-target)>(range>86400?3600:120)?"No sample at this time":new Date(nearest.sampled_at*1000).toLocaleString()+" · CPU "+fmt(nearest.cpu)+" · RAM "+fmt(nearest.ram)+" · Swap "+fmt(nearest.swap);});
 el("history").addEventListener("pointerleave",()=>{el("chart-hover").textContent="";});
+
+window.addEventListener("resize",()=>{if(lastHistory)drawHistory(lastHistory);});
