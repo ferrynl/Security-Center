@@ -68,3 +68,18 @@ el("export").addEventListener("click",async()=>{
   }catch{el("export-status").textContent="Export failed.";}
 });
 diagnostics();
+
+async function appStats(){
+  try{
+    const r=await fetch("api/apps",{cache:"no-store"});
+    if(!r.ok)throw new Error();
+    const d=await r.json();
+    el("tunnel").textContent="Cloudflare: "+(d.tunnel??"unknown")+" (add-on state only)";
+    el("apps").replaceChildren(...(d.apps??[]).map(app=>{
+      const p=document.createElement("p");p.textContent=app.slug+" · "+app.state+" · CPU "+fmt(app.cpu_percent)+" · RAM "+(typeof app.memory_bytes==="number"?(app.memory_bytes/1048576).toFixed(1)+" MiB":"Unavailable");return p;
+    }));
+    if(!d.apps?.length)el("apps").textContent="App statistics: "+(d.status??"collecting");
+  }catch{el("apps").textContent="App statistics unavailable";el("tunnel").textContent="Tunnel state unknown";}
+  finally{setTimeout(appStats,120000);}
+}
+appStats();

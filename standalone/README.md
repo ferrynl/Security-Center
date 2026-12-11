@@ -1,2 +1,5 @@
-# Security Center Pro\n\nDevelopment add-on prototype. Build from repository root with `docker build -f standalone/Dockerfile .`. Admin-only Home Assistant ingress; no Supervisor API permission requested yet. Do not publish until native runtime, ingress, security and resource tests pass. Config is a candidate store manifest, not an installed add-on.\n
-Pro candidate requests the Supervisor manager role for diagnostics. This is a broader API role, not a read-only token; code only issues GET requests. Real Home Assistant permission behavior must be verified before release. History is capped at 1440 in-memory samples, resets on restart, and is exported only through protected ingress. No raw logs or tokens are returned.
+# Security Center Pro
+
+Development add-on. Build from repository root with `docker build -f standalone/Dockerfile .`. Admin-only Home Assistant ingress. Supervisor manager role is requested; it is broader than read-only, although the implementation only issues GET requests. Verify actual permissions and non-root storage access on Home Assistant before publishing.
+
+Resource history is capped at 1440 samples and saved atomically to /data/history.json when writable. Logs are categorized in memory. App statistics are bounded to 32 entries and collected every two minutes. Cloudflare status indicates the detected add-on process state only, not public tunnel reachability. Export includes app slugs and should be reviewed before sharing. No raw log payloads or access tokens are returned. No telemetry or remote shell.
