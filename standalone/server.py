@@ -11,7 +11,7 @@ from security_center import cpu_snapshot, memory_snapshot
 from security_center.supervisor import fetch_incidents
 from security_center.history import load_history, save_history
 from security_center.apps import collect_apps
-from security_center.storage import filesystem_usage, backup_inventory
+from security_center.storage import filesystem_usage, backup_inventory, supervisor_disk_usage
 
 INGRESS = ipaddress.ip_address("172.30.32.2")
 LOCK = threading.Lock()
@@ -69,7 +69,7 @@ def collect_app_stats():
 def collect_storage():
     token = os.environ.get('SUPERVISOR_TOKEN', '')
     while True:
-        report = {'sampled_at': time.time(), 'filesystem': filesystem_usage(), 'backups': backup_inventory(token)}
+        report = {'sampled_at': time.time(), 'filesystem': filesystem_usage(), 'backups': backup_inventory(token), 'attribution': supervisor_disk_usage(token)}
         with LOCK:
             STORAGE.update(report)
         time.sleep(300)

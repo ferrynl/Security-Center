@@ -108,6 +108,20 @@ async function storageStats(){
     el("disk-meter").hidden=typeof disk.used_percent!=="number";el("disk-meter").value=disk.used_percent??0;
     el("backup-growth").textContent=fmt(b.growth?.percent);
     const warning=el("backup-warning");warning.hidden=!b.growth?.warning;warning.textContent="Reported backup size increased by "+fmt(b.growth?.percent)+". Compare included data before attributing the cause.";
+    const chart=el("backup-chart"), ctx=chart.getContext("2d");
+    ctx.clearRect(0,0,chart.width,chart.height);
+    const points=(b.backups??[]).slice(0,20).reverse();
+    const max=Math.max(1,...points.map(p=>p.size_mb??0));
+    const top=18,bottom=chart.height-32,left=62,right=chart.width-12;
+    ctx.font="12px system-ui";ctx.fillStyle="#52657a";
+    for(let i=0;i<=4;i++){const y=bottom-(bottom-top)*i/4;ctx.strokeStyle="#dce5ef";ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();ctx.fillText((max*i/4/1000).toFixed(1)+" GB",2,y+4);}
+    const width=(right-left)/Math.max(1,points.length);
+    points.forEach((p,i)=>{if(typeof p.size_mb!=="number")return;const height=(bottom-top)*p.size_mb/max;ctx.fillStyle=i===points.length-1&&b.growth?.warning?"#b45309":"#1769d1";ctx.fillRect(left+i*width+2,bottom-height,Math.max(1,width-4),height);});
+    if(!points.length){ctx.fillStyle="#52657a";ctx.fillText("No backup data available",left,top+24);}
+    else {ctx.fillStyle="#52657a";ctx.fillText("Older",left,bottom+20);ctx.fillText("Latest",right-40,bottom+20);}
+    const attr=d.attribution??{};
+    el("disk-breakdown").replaceChildren(...(attr.items??[]).map(item=>{const p=document.createElement("p");p.textContent=item.category+" · "+gib(item.used_bytes);return p;}));
+    if(!attr.items?.length)el("disk-breakdown").textContent="Category data unavailable. No additional host permissions have been requested.";
     const rows=(b.backups??[]).map(item=>{const p=document.createElement("p");p.textContent=new Date(item.date).toLocaleString()+" · "+item.type+" · "+(typeof item.size_mb==="number"?item.size_mb.toFixed(1)+" MB":"Size unavailable");return p;});
     el("backup-list").replaceChildren(...rows);if(!rows.length)el("backup-list").textContent="Backup inventory: "+(b.status??"collecting");
   }catch{el("backup-list").textContent="Storage diagnostics unavailable";}

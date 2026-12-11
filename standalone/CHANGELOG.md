@@ -7,3 +7,5 @@
 - Native AMD64 and ARM64 acceptance and vulnerability checks.
 - No changes to permissions of embedded applications.
 - Real Home Assistant storage and Supervisor permission acceptance pending.
+
+- Phase 2: backup growth detection, storage capacity, backup size chart and optional Supervisor storage breakdown.

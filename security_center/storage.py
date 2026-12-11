@@ -51,3 +51,21 @@ def backup_inventory(token, reader=get_data):
     return {"status": "partial" if len(data["backups"]) > 1000 else "ok",
             "backups": rows, "growth": growth,
             "size_scope": "Supervisor reported size in MB; not sum of physical storage copies"}
+
+def supervisor_disk_usage(token, reader=get_data):
+    """Use Supervisor's own disk accounting; do not mount host files or walk directories."""
+    data = reader("/host/disks/usage", token)
+    result = {"status": "unavailable", "items": [],
+              "scope": "Supervisor reported disk usage; not container image sizes"}
+    if not isinstance(data, dict):
+        return result
+    # Accept only explicitly named numeric categories. Unknown schemas remain unavailable.
+    for key in ("system", "addons", "homeassistant", "backup", "backups", "media", "share", "ssl"):
+        value = data.get(key)
+        value = value.get("used_bytes") if isinstance(value, dict) else None
+        if type(value) in (int, float) and math.isfinite(value) and 0 <= value <= 2**63-1:
+            result["items"].append({"category": key, "used_bytes": value})
+    if result["items"]:
+        result["status"] = "reported"
+        result["unit"] = "bytes"
+    return result
