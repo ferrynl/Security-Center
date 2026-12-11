@@ -1,0 +1,1 @@
+# Security Center Pro\n\nDevelopment add-on prototype. Build from repository root with `docker build -f standalone/Dockerfile .`. Admin-only Home Assistant ingress; no Supervisor API permission requested yet. Do not publish until native runtime, ingress, security and resource tests pass. Config is a candidate store manifest, not an installed add-on.\n
