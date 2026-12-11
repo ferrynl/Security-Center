@@ -16,11 +16,14 @@ async function refresh() {
     metric("swap", d.memory?.swap?.used_percent);
     metric("pressure", d.cpu?.pressure_percent?.some?.avg300);
     el("cores").replaceChildren(...Object.entries(d.cpu?.cores ?? {}).map(([name,value]) => {
-      const row = document.createElement("p"); row.textContent = name.toUpperCase() + ": " + fmt(value); return row;
+      const row=document.createElement("div");row.className="core-row";const label=document.createElement("span");label.textContent=name.toUpperCase();const meter=document.createElement("meter");meter.min=0;meter.max=100;meter.value=value??0;meter.hidden=typeof value!=="number";meter.setAttribute("aria-label",name);const number=document.createElement("span");number.textContent=fmt(value);row.append(label,meter,number);return row;
     }));
     el("load").textContent = Object.entries(d.cpu?.load_average ?? {}).map(([k,v]) => k + ": " + v).join(" / ") || "Unavailable";
     el("status").textContent = d.sampled_at ? "Last sample: " + new Date(d.sampled_at * 1000).toLocaleTimeString() : "Collecting first sample";
-    if(d.history_storage==="unavailable") el("status").textContent += " · History storage unavailable";
+    const warning=el("storage-warning");warning.hidden=d.history_storage==="ok";warning.textContent=d.history_storage==="unavailable"?"History cannot be saved. Live monitoring remains available.":"Checking persistent history storage.";
+    const gib=v=>typeof v==="number"?(v/1073741824).toFixed(2)+" GiB":"Unavailable";
+    for(const key of ["ram","swap"]){const m=d.memory?.[key];el(key+"-detail").textContent=m&&typeof m.total_bytes==="number"&&typeof m.available_bytes==="number"?gib(m.total_bytes-m.available_bytes)+" / "+gib(m.total_bytes):"Capacity unavailable";}
+    el("performance-detail").textContent="CPU pressure (5m): "+fmt(d.cpu?.pressure_percent?.some?.avg300)+" · Memory pressure (5m): "+fmt(d.memory?.pressure_percent?.memory?.some?.avg300)+" · I/O pressure (5m): "+fmt(d.memory?.pressure_percent?.io?.some?.avg300);
   } catch { el("status").textContent = "Diagnostics unavailable; previous values may be stale."; }
   finally { setTimeout(refresh, 15000); }
 }
@@ -33,15 +36,18 @@ async function diagnostics() {
     const [history, incidents] = await Promise.all(responses.map(r=>r.json()));
     const canvas=el("history"), ctx=canvas.getContext("2d");
     ctx.clearRect(0,0,canvas.width,canvas.height);
-    for(const [key,color] of [["cpu","#60a5fa"],["ram","#4ade80"],["swap","#fb923c"]]) {
-      ctx.strokeStyle=color; ctx.beginPath(); let active=false;
-      history.forEach((point,i)=>{
-        const value=point[key];
-        if(typeof value!=="number"){active=false;return;}
-        const x=i*canvas.width/Math.max(1,history.length-1), y=canvas.height-2-value*(canvas.height-4)/100;
-        if(active)ctx.lineTo(x,y); else ctx.moveTo(x,y);
-        active=true;
-      }); ctx.stroke();
+    const left=48,right=canvas.width-16,top=12,bottom=canvas.height-32;
+    ctx.font="12px system-ui";ctx.fillStyle="#52657a";ctx.strokeStyle="#dce5ef";
+    for(let v=0;v<=100;v+=25){const y=bottom-v*(bottom-top)/100;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();ctx.fillText(v+"%",8,y+4);}
+    const end=Date.now()/1000,start=end-86400;
+    for(let hours=0;hours<=24;hours+=6){const x=left+(right-left)*hours/24;ctx.fillText(hours===24?"Now":(24-hours)+"h ago",Math.min(x,right-43),bottom+20);}
+    const points=history.filter(p=>p.sampled_at>=start&&p.sampled_at<=end);
+    el("chart-note").textContent=points.length<2?"Collecting history. More samples are needed for trend lines.":points.length+" samples · gaps indicate missing measurements.";
+    for(const [key,color] of [["cpu","#1769d1"],["ram","#087d65"],["swap","#c78621"]]){
+      ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=2;ctx.beginPath();let previous=null;
+      for(const point of points){const value=point[key];if(typeof value!=="number"){previous=null;continue;}const x=left+(point.sampled_at-start)*(right-left)/86400,y=bottom-value*(bottom-top)/100;
+      if(previous!==null&&point.sampled_at-previous<180)ctx.lineTo(x,y);else ctx.moveTo(x,y);previous=point.sampled_at;}ctx.stroke();
+      if(points.length===1&&typeof points[0][key]==="number"){const p=points[0];ctx.beginPath();ctx.arc(left+(p.sampled_at-start)*(right-left)/86400,bottom-p[key]*(bottom-top)/100,3,0,Math.PI*2);ctx.fill();}
     }
     const rows=[];
     for(const [source,data] of Object.entries(incidents)){
@@ -83,3 +89,6 @@ async function appStats(){
   finally{setTimeout(appStats,120000);}
 }
 appStats();
+
+function navigate(){const links=[...document.querySelectorAll("nav a")];const active=links.find(a=>a.hash===location.hash)||links[0];for(const link of links){const selected=link===active;el(link.hash.slice(1)).hidden=!selected;if(selected)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");}el("page-title").textContent=active.textContent;}
+window.addEventListener("hashchange",navigate);navigate();
