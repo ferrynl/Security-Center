@@ -11,6 +11,7 @@ from security_center import cpu_snapshot, memory_snapshot
 from security_center.supervisor import fetch_incidents
 from security_center.history import load_history, save_history
 from security_center.apps import collect_apps
+from security_center.storage import filesystem_usage, backup_inventory
 
 INGRESS = ipaddress.ip_address("172.30.32.2")
 LOCK = threading.Lock()
@@ -19,6 +20,7 @@ HISTORY_PATH = Path(os.environ.get('SC_HISTORY_PATH', '/data/security-center/his
 HISTORY = deque(load_history(HISTORY_PATH), maxlen=1440)
 INCIDENTS = {}
 APPS = {}
+STORAGE = {}
 LOG_INTERVAL = 300
 PAGE = Path(__file__).with_name("index.html").read_bytes()
 
@@ -64,6 +66,15 @@ def collect_app_stats():
         time.sleep(120)
 
 
+def collect_storage():
+    token = os.environ.get('SUPERVISOR_TOKEN', '')
+    while True:
+        report = {'sampled_at': time.time(), 'filesystem': filesystem_usage(), 'backups': backup_inventory(token)}
+        with LOCK:
+            STORAGE.update(report)
+        time.sleep(300)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "SecurityCenter"
     sys_version = ""
@@ -92,13 +103,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, Path(__file__).with_name("app.js").read_bytes(), "text/javascript; charset=utf-8")
         if self.path == "/style.css":
             return self.reply(200, Path(__file__).with_name("style.css").read_bytes(), "text/css; charset=utf-8")
-        if self.path in ('/api/health', '/api/history', '/api/incidents', '/api/apps', '/api/export'):
+        if self.path in ('/api/health', '/api/history', '/api/incidents', '/api/apps', '/api/storage', '/api/export'):
             with LOCK:
                 payload = {'/api/health': lambda: CACHE,
                            '/api/history': lambda: list(HISTORY),
                            '/api/incidents': lambda: INCIDENTS,
                            '/api/apps': lambda: APPS,
-                           '/api/export': lambda: {'schema_version': 1, 'exported_at': time.time(), 'health': CACHE, 'history': list(HISTORY), 'incidents': INCIDENTS, 'apps': APPS}}[self.path]()
+                           '/api/storage': lambda: STORAGE,
+                           '/api/export': lambda: {'schema_version': 1, 'exported_at': time.time(), 'health': CACHE, 'history': list(HISTORY), 'incidents': INCIDENTS, 'apps': APPS, 'storage': STORAGE}}[self.path]()
                 data = json.dumps(payload, allow_nan=False).encode()
             return self.reply(200, data)
         return self.reply(404, b'{"error":"Not found"}')
@@ -108,4 +120,5 @@ if __name__ == "__main__":
     threading.Thread(target=collect, daemon=True).start()
     threading.Thread(target=collect_logs, daemon=True).start()
     threading.Thread(target=collect_app_stats, daemon=True).start()
+    threading.Thread(target=collect_storage, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8099), Handler).serve_forever()

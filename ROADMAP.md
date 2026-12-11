@@ -31,7 +31,8 @@ Target dates are planning goals, not release guarantees.
 - [ ] Responsive sidebar, compact health cards, clear light palette and accessible status indicators.
 - [ ] Native image, browser layout and storage regression tests.
 
-### Phase 2 — December 15–19
+### Phase 2 — December 15–19 (started early)
+- [ ] Backup & Storage Health Center (#7): inventory, growth alerts, filesystem usage, then per-app storage attribution.
 - [ ] Interactive CPU/core, RAM, swap and pressure charts; 24h/7d/30d retention.
 - [ ] Hardware details, temperature and disk capacity where available; sortable app statistics.
 

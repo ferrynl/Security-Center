@@ -29,26 +29,31 @@ async function refresh() {
 }
 refresh();
 
-async function diagnostics() {
-  try {
-    const responses = await Promise.all(["api/history","api/incidents"].map(path => fetch(path,{cache:"no-store"})));
-    if (responses.some(r=>!r.ok)) throw new Error("Unavailable");
-    const [history, incidents] = await Promise.all(responses.map(r=>r.json()));
+let lastHistory=null;
+function drawHistory(history){
     const canvas=el("history"), ctx=canvas.getContext("2d");
     ctx.clearRect(0,0,canvas.width,canvas.height);
     const left=48,right=canvas.width-16,top=12,bottom=canvas.height-32;
     ctx.font="12px system-ui";ctx.fillStyle="#52657a";ctx.strokeStyle="#dce5ef";
     for(let v=0;v<=100;v+=25){const y=bottom-v*(bottom-top)/100;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();ctx.fillText(v+"%",8,y+4);}
-    const end=Date.now()/1000,start=end-86400;
-    for(let hours=0;hours<=24;hours+=6){const x=left+(right-left)*hours/24;ctx.fillText(hours===24?"Now":(24-hours)+"h ago",Math.min(x,right-43),bottom+20);}
+    const range=Number(el('trend-range').value),end=Date.now()/1000,start=end-range;
+    for(let i=0;i<=4;i++){const x=left+(right-left)*i/4;const minutes=Math.round(range*(4-i)/240);ctx.fillText(i===4?'Now':minutes+'m ago',Math.min(x,right-43),bottom+20);}
     const points=history.filter(p=>p.sampled_at>=start&&p.sampled_at<=end);
     el("chart-note").textContent=points.length<2?"Collecting history. More samples are needed for trend lines.":points.length+" samples · gaps indicate missing measurements.";
     for(const [key,color] of [["cpu","#1769d1"],["ram","#087d65"],["swap","#c78621"]]){
       ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=2;ctx.beginPath();let previous=null;
-      for(const point of points){const value=point[key];if(typeof value!=="number"){previous=null;continue;}const x=left+(point.sampled_at-start)*(right-left)/86400,y=bottom-value*(bottom-top)/100;
+      for(const point of points){const value=point[key];if(typeof value!=="number"){previous=null;continue;}const x=left+(point.sampled_at-start)*(right-left)/range,y=bottom-value*(bottom-top)/100;
       if(previous!==null&&point.sampled_at-previous<180)ctx.lineTo(x,y);else ctx.moveTo(x,y);previous=point.sampled_at;}ctx.stroke();
-      if(points.length===1&&typeof points[0][key]==="number"){const p=points[0];ctx.beginPath();ctx.arc(left+(p.sampled_at-start)*(right-left)/86400,bottom-p[key]*(bottom-top)/100,3,0,Math.PI*2);ctx.fill();}
+      if(points.length===1&&typeof points[0][key]==="number"){const p=points[0];ctx.beginPath();ctx.arc(left+(p.sampled_at-start)*(right-left)/range,bottom-p[key]*(bottom-top)/100,3,0,Math.PI*2);ctx.fill();}
     }
+}
+el('trend-range').addEventListener('change',()=>{if(lastHistory)drawHistory(lastHistory);});
+async function diagnostics(){
+  try {
+    const responses=await Promise.all(['api/history','api/incidents'].map(path=>fetch(path,{cache:'no-store'})));
+    if(responses.some(r=>!r.ok))throw new Error('Unavailable');
+    const [history,incidents]=await Promise.all(responses.map(r=>r.json()));
+    lastHistory=history;drawHistory(history);
     const rows=[];
     for(const [source,data] of Object.entries(incidents)){
       const heading=document.createElement("h3"); heading.textContent=source+" · "+data.status+(data.reason?" ("+data.reason+")":""); rows.push(heading);
@@ -92,3 +97,20 @@ appStats();
 
 function navigate(){const links=[...document.querySelectorAll("nav a")];const active=links.find(a=>a.hash===location.hash)||links[0];for(const link of links){const selected=link===active;el(link.hash.slice(1)).hidden=!selected;if(selected)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");}el("page-title").textContent=active.textContent;}
 window.addEventListener("hashchange",navigate);navigate();
+
+async function storageStats(){
+  try{
+    const r=await fetch("api/storage",{cache:"no-store"});
+    if(!r.ok)throw new Error();
+    const d=await r.json(), disk=d.filesystem??{}, b=d.backups??{};
+    const gib=v=>typeof v==="number"?(v/1073741824).toFixed(1)+" GiB":"Unavailable";
+    for(const [id,key] of [["disk-total","total_bytes"],["disk-used","used_bytes"],["disk-free","free_bytes"]])el(id).textContent=gib(disk[key]);
+    el("disk-meter").hidden=typeof disk.used_percent!=="number";el("disk-meter").value=disk.used_percent??0;
+    el("backup-growth").textContent=fmt(b.growth?.percent);
+    const warning=el("backup-warning");warning.hidden=!b.growth?.warning;warning.textContent="Reported backup size increased by "+fmt(b.growth?.percent)+". Compare included data before attributing the cause.";
+    const rows=(b.backups??[]).map(item=>{const p=document.createElement("p");p.textContent=new Date(item.date).toLocaleString()+" · "+item.type+" · "+(typeof item.size_mb==="number"?item.size_mb.toFixed(1)+" MB":"Size unavailable");return p;});
+    el("backup-list").replaceChildren(...rows);if(!rows.length)el("backup-list").textContent="Backup inventory: "+(b.status??"collecting");
+  }catch{el("backup-list").textContent="Storage diagnostics unavailable";}
+  finally{setTimeout(storageStats,300000);}
+}
+storageStats();

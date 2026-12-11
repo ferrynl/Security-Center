@@ -25,6 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - run: node --check standalone/app.js
       - run: docker build --pull -f standalone/Dockerfile -t security-center-pro:test .
       - name: Verify native runtime and ingress boundary
         run: |
@@ -58,13 +59,13 @@ jobs:
               history=json.load(r)
           assert history and history[0]["sampled_at"] > 0
           assert 0 <= data["cpu"]["utilization_percent"] <= 100
-          for path in ("/", "/app.js", "/style.css", "/api/history", "/api/incidents", "/api/apps", "/api/export"):
+          for path in ("/", "/app.js", "/style.css", "/api/history", "/api/incidents", "/api/apps", "/api/storage", "/api/export"):
               with urllib.request.urlopen("http://172.30.32.3:8099"+path,timeout=2) as r:
                   assert r.status == 200 and r.read()
           PY
           docker run --rm -i --network sc-test --ip 172.30.32.4 --entrypoint python security-center-pro:test - <<'PY'
           import urllib.request, urllib.error
-          for path in ("/", "/api/health", "/api/history", "/api/incidents", "/api/export"):
+          for path in ("/", "/api/health", "/api/history", "/api/incidents", "/api/apps", "/api/storage", "/api/export"):
               try:
                   urllib.request.urlopen("http://172.30.32.3:8099"+path,timeout=2)
               except urllib.error.HTTPError as error:
