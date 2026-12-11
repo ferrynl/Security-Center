@@ -92,9 +92,9 @@ diagnostics();
 let appRows=[];
 function renderApps(){
  const key=el("app-sort").value;
- const sorted=[...appRows].sort((a,b)=>key==="slug"?a.slug.localeCompare(b.slug):(b[key]??-1)-(a[key]??-1));
+ const sorted=[...appRows].sort((a,b)=>key==="slug"?(a.name??a.slug).localeCompare(b.name??b.slug):(b[key]??-1)-(a[key]??-1));
  el("apps").replaceChildren(...sorted.map(app=>{
- const p=document.createElement("p");p.textContent=app.slug+" · "+app.state+" · CPU "+fmt(app.cpu_percent)+" · RAM "+(typeof app.memory_bytes==="number"?(app.memory_bytes/1048576).toFixed(1)+" MiB":"Unavailable");return p;
+ const p=document.createElement("p");p.textContent=(app.name??app.slug)+" · "+app.state+(app.state==="started"?" · CPU "+fmt(app.cpu_percent)+" · RAM "+(typeof app.memory_bytes==="number"?(app.memory_bytes/1048576).toFixed(1)+" MiB":"Unavailable")+(app.sampled_at?" · "+new Date(app.sampled_at*1000).toLocaleTimeString():"")+(app.measurement_status==="cached"?" · cached":""):" · not running");return p;
  }));
 }
 el("app-sort").addEventListener("change",renderApps);
@@ -104,7 +104,7 @@ async function appStats(){
     if(!r.ok)throw new Error();
     const d=await r.json();
     el("tunnel").textContent="Cloudflare: "+(d.tunnel??"unknown")+" (add-on state only)";
-    appRows=d.apps??[];renderApps();el("app-status").textContent="Statistics: "+(d.status??"collecting");
+    appRows=d.apps??[];renderApps();el("app-status").textContent="Statistics: "+(d.status??"collecting")+(Number.isInteger(d.running)?" · "+d.measured+"/"+d.running+" measured":"");
     if(!d.apps?.length)el("apps").textContent="App statistics: "+(d.status??"collecting");
   }catch{el("apps").textContent="App statistics unavailable";el("tunnel").textContent="Tunnel state unknown";}
   finally{setTimeout(appStats,10000);}

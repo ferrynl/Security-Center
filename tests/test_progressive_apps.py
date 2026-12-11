@@ -19,3 +19,20 @@ class ProgressiveTests(unittest.TestCase):
         result=collect_apps("token",read)
         self.assertEqual(result["status"],"partial")
         self.assertIsNone(result["apps"][0]["cpu_percent"])
+
+    def test_rotation_and_cached_samples(self):
+        apps=[{"slug":"app_"+str(i),"name":"App "+str(i),"state":"started"} for i in range(40)]
+        cache={}
+        def read(path,token):
+            return {"addons":apps} if path=="/addons" else {"cpu_percent":1,"memory_usage":1024}
+        first=collect_apps("token",read,cache=cache)
+        self.assertEqual(first["measured"],32)
+        second=collect_apps("token",read,cache=cache)
+        self.assertEqual(second["measured"],40)
+        self.assertEqual(second["status"],"ok")
+        self.assertTrue(any(row["measurement_status"]=="cached" for row in second["apps"]))
+        self.assertEqual(second["apps"][0]["name"],"App 0")
+        apps[0]["state"]="stopped"
+        third=collect_apps("token",read,cache=cache)
+        self.assertIsNone(third["apps"][0]["sampled_at"])
+        self.assertEqual(third["apps"][0]["measurement_status"],"not_running")
