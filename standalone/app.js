@@ -57,24 +57,55 @@ function drawHistory(history){
 }
 el('trend-series').addEventListener('change',()=>{if(lastHistory)drawHistory(lastHistory);});
 el('trend-range').addEventListener('change',()=>{if(lastHistory)drawHistory(lastHistory);});
+const incidentGuide={
+ disk_full:["Storage capacity exhausted","A log reports no space left on device. The affected filesystem is not identified by this classification.","Check Backup & Storage, free space and host logs. Verify backups before deleting anything."],
+ filesystem_error:["Filesystem error","The host or service reported an EXT4 filesystem error. The affected device and cause are not confirmed.","Check host logs for the device and recent errors. Preserve a verified backup and inspect disk health before repair."],
+ storage_error:["Storage I/O error","A log reports an input/output error. This alone does not establish SSD failure.","Inspect the matching original host log and disk health. Verify backups; avoid destructive repair on mounted storage."],
+ invalid_configuration:["Invalid configuration","A configuration parser reported invalid content or could not load YAML. The exact file is not identified.","Open Home Assistant configuration validation and inspect the matching Core log before editing."],
+ oom:["Memory exhaustion","A log reports an out-of-memory event.","Inspect RAM, swap and application usage around the event; avoid concurrent heavy builds."],
+ websocket_backlog:["WebSocket backlog","A client could not process pending messages quickly enough.","Inspect integrations, slow clients and network latency."],
+ tunnel_failure:["Tunnel failure","A Cloudflare tunnel failure pattern was observed.","Check the tunnel add-on and connectivity at the reported time."],
+ mqtt_timeout:["MQTT timeout","A broker or client timeout was observed.","Check broker availability and network connectivity."],
+ unclean_shutdown:["Unclean shutdown","A log indicates a potentially unfinished session or failed clean shutdown.","Check restart history and database health."],
+ service_timeout:["Supervisor timeout","A connection to Supervisor timed out.","Check Supervisor responsiveness and resource pressure."],
+ build_activity:["Build activity","A build-related log pattern was detected; not necessarily an incident.","Check concurrent builds if resource usage is elevated."]
+};
+let incidentData={};
+function renderIncidents(){
+ const sourceFilter=el("incident-source").value, severityFilter=el("incident-severity").value;
+ const nodes=[];
+ const make=(tag,content,cls)=>{const n=document.createElement(tag);n.textContent=content;if(cls)n.className=cls;return n;};
+ for(const [source,data] of Object.entries(incidentData)){
+   if(sourceFilter!=="all"&&sourceFilter!==source)continue;
+   const box=document.createElement("section");box.className="incident-source";
+   box.append(make("h3",source+" · Collection: "+data.status+(data.reason?" ("+data.reason+")":"")));
+   if(!data.report){box.append(make("p","No log evidence available."));nodes.push(box);continue;}
+   box.append(make("small","Lines inspected: "+data.report.lines_scanned+" · Latest sampled window, not lifetime totals"));
+   const groups=data.report.groups??[];
+   const visible=groups.filter(g=>severityFilter==="all"||g.severity===severityFilter).sort((a,b)=>({critical:0,warning:1,info:2}[a.severity]??3)-({critical:0,warning:1,info:2}[b.severity]??3));
+   if(!visible.length)box.append(make("p",groups.length?"No matching incidents.":"No grouped incidents available in this window; health is not proven."));
+   for(const g of visible){
+     const guide=incidentGuide[g.category]??["Classified event","Cause unknown.","Inspect the original local log."];
+     const card=document.createElement("details");card.className="incident-card "+(["critical","warning","info"].includes(g.severity)?g.severity:"info");
+     const summary=make("summary",g.severity.toUpperCase()+" · "+guide[0]+" · "+g.count+" occurrences");
+     card.append(summary,make("p", "First: "+(g.first_seen??"Unknown")+" | Last: "+(g.last_seen??"Unknown")+(g.undated?" | Undated: "+g.undated:"")),make("p",guide[1]),make("p","Recommended checks: "+guide[2]),make("small","Observed in logs; current fault and recovery status unverified."));
+     box.append(card);
+   }
+   if(data.report.input_truncated||data.status==="partial")box.append(make("p","Partial log coverage; counts may be incomplete."));
+   nodes.push(box);
+ }
+ el("incidents").replaceChildren(...nodes);
+ if(!nodes.length)el("incidents").textContent="No matching sources available.";
+}
+el("incident-source").addEventListener("change",renderIncidents);
+el("incident-severity").addEventListener("change",renderIncidents);
 async function diagnostics(){
   try {
     const responses=await Promise.all(['api/history','api/incidents'].map(path=>fetch(path,{cache:'no-store'})));
     if(responses.some(r=>!r.ok))throw new Error('Unavailable');
     const [history,incidents]=await Promise.all(responses.map(r=>r.json()));
     lastHistory=history;drawHistory(history);
-    const rows=[];
-    for(const [source,data] of Object.entries(incidents)){
-      const heading=document.createElement("h3"); heading.textContent=source+" · "+data.status+(data.reason?" ("+data.reason+")":""); rows.push(heading);
-      if(data.report){
-        const summary=document.createElement("p"); summary.textContent="Lines inspected: "+data.report.lines_scanned; rows.push(summary);
-        for(const event of data.report.events.slice(-20).reverse()){
-          const row=document.createElement("p"); row.textContent=event.severity+" · "+event.category+" · "+(event.timestamp??"Unknown time"); rows.push(row);
-        }
-      }
-    }
-    el("incidents").replaceChildren(...rows);
-    if(!rows.length)el("incidents").textContent="Collecting logs…";
+    incidentData=incidents;renderIncidents();
   } catch {el("incidents").textContent="Diagnostics unavailable";}
   finally {setTimeout(diagnostics,60000);}
 }

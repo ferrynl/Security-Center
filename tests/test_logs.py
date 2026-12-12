@@ -22,3 +22,18 @@ class LogTests(unittest.TestCase):
     def test_reject_unknown_source(self):
         with self.assertRaises(ValueError):
             analyze_logs([], "secret")
+
+    def test_grouped_counts_and_timestamp_order(self):
+        data = analyze_logs(["2026-12-11T09:27:43+01:00 I/O error token=SECRET",
+                             "2026-12-11T09:26:43+01:00 I/O error /private/path",
+                             "I/O error", "No space left on device"], "host", max_events=1)
+        groups = {g["category"]:g for g in data["groups"]}
+        self.assertEqual(groups["storage_error"]["count"], 3)
+        self.assertEqual(groups["storage_error"]["undated"], 1)
+        self.assertEqual(groups["storage_error"]["first_seen"], "2026-12-11T09:26:43+01:00")
+        self.assertEqual(groups["disk_full"]["count"], 1)
+        self.assertNotIn("SECRET", str(data))
+        self.assertNotIn("/private/path", str(data))
+
+    def test_clean_shutdown_not_warning(self):
+        self.assertEqual(analyze_logs(["Database did shutdown cleanly"], "core")["groups"], [])
