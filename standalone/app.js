@@ -235,6 +235,16 @@ async function securityChecks(){
     detail.textContent=label[1];row.append(title,badge,detail);return row;
   });
   el("security-checks").replaceChildren(...rows);
+  const apps=data.applications?.apps??[];
+  el("application-security").replaceChildren(...apps.map(app=>{
+    const row=document.createElement("div");row.className="security-row";
+    const title=document.createElement("strong"),detail=document.createElement("p");
+    title.textContent=app.name+" · "+(app.version??"Version unknown");
+    const label=s=>({ok:"PASS",warning:"ATTENTION",unknown:"NOT VERIFIED"}[s]??"NOT VERIFIED");
+    detail.textContent="Update: "+label(app.update_status)+" · Latest: "+(app.version_latest??"Unknown")+" · Protection: "+label(app.protection_status)+" · CVEs: "+label(app.cve_status)+" · Internal checks: "+label(app.internal_checks);
+    row.append(title,detail);return row;
+  }));
+  if(!apps.length)el("application-security").textContent="Application security inventory unavailable or collecting.";
   const counts={ok:0,warning:0,unknown:0};for(const check of data.checks??[])counts[Object.hasOwn(counts,check.status)?check.status:"unknown"]++;
   el("security-run-status").textContent="Checked "+new Date().toLocaleString()+" · "+counts.ok+" passed · "+counts.warning+" attention · "+counts.unknown+" not verified";
  }catch{el("security-checks").textContent="Security check results unavailable.";el("security-run-status").textContent="Check failed; retry or inspect app logs.";}

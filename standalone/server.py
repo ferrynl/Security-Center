@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from security_center import cpu_snapshot, memory_snapshot
 from security_center.runtime_checks import check_runtime
+from security_center.app_security import application_security
 from security_center.supervisor import fetch_incidents
 from security_center.history import load_history, save_history
 from security_center.apps import collect_apps
@@ -29,7 +30,7 @@ INCIDENTS = {}
 APPS = {}
 STORAGE = {}
 LOG_INTERVAL = 300
-BUILD = {"version": os.environ.get("SC_VERSION", "0.2.0-beta.1"), "sha": os.environ.get("SC_BUILD_SHA", "unknown")}
+BUILD = {"version": os.environ.get("SC_VERSION", "0.2.0-beta.2"), "sha": os.environ.get("SC_BUILD_SHA", "unknown")}
 PAGE = Path(__file__).with_name("index.html").read_bytes()
 
 
@@ -105,6 +106,12 @@ def collect_storage():
         time.sleep(300)
 
 
+def security_report():
+    report=check_runtime(HISTORY_PATH.parent)
+    report["applications"]=application_security(APPS)
+    return report
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "SecurityCenter"
     sys_version = ""
@@ -140,8 +147,8 @@ class Handler(BaseHTTPRequestHandler):
                            '/api/incidents': lambda: INCIDENTS,
                            '/api/apps': lambda: APPS,
                            '/api/storage': lambda: STORAGE,
-                           '/api/security': lambda: check_runtime(HISTORY_PATH.parent),
-                           '/api/export': lambda: {'schema_version': 2, 'build': BUILD, 'exported_at': time.time(), 'health': CACHE, 'history': list(HISTORY), 'incidents': INCIDENTS, 'security': check_runtime(HISTORY_PATH.parent), 'apps': APPS, 'storage': {k:v for k,v in STORAGE.items() if k != 'visible_files'}}}[self.path]()
+                           '/api/security': lambda: security_report(),
+                           '/api/export': lambda: {'schema_version': 2, 'build': BUILD, 'exported_at': time.time(), 'health': CACHE, 'history': list(HISTORY), 'incidents': INCIDENTS, 'security': security_report(), 'apps': APPS, 'storage': {k:v for k,v in STORAGE.items() if k != 'visible_files'}}}[self.path]()
                 data = json.dumps(payload, allow_nan=False).encode()
             return self.reply(200, data)
         return self.reply(404, b'{"error":"Not found"}')

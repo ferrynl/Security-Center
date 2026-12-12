@@ -2,9 +2,9 @@ name: Standalone Pro acceptance
 on:
   push:
     branches: [main]
-    paths: ['standalone/**', 'security_center/**', 'tests/browser_acceptance.py', '.github/workflows/standalone.yml']
+    paths: ['standalone/**', 'security_center/**', 'tests/**', '.github/workflows/standalone.yml']
   pull_request:
-    paths: ['standalone/**', 'security_center/**', 'tests/browser_acceptance.py', '.github/workflows/standalone.yml']
+    paths: ['standalone/**', 'security_center/**', 'tests/**', '.github/workflows/standalone.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -65,7 +65,7 @@ jobs:
           else:
               raise AssertionError("No second CPU sample")
           assert "memory" in data
-          assert data['build']['version'] == '0.2.0-beta.1'
+          assert data['build']['version'] == '0.2.0-beta.2'
           assert len(data['build']['sha']) == 40
           assert data.get("history_storage") == "ok", data
           with urllib.request.urlopen("http://172.30.32.3:8099/api/history",timeout=2) as r:

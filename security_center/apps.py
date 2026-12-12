@@ -37,6 +37,12 @@ def get_data(path, token):
         conn.close()
 
 
+def version_field(value):
+    return value if isinstance(value,str) and re.fullmatch(r"[a-zA-Z0-9._+-]{1,128}",value) else None
+
+def boolean_field(value):
+    return value if type(value) is bool else None
+
 def number(value):
     return value if type(value) in (int, float) and math.isfinite(value) and value >= 0 else None
 
@@ -67,6 +73,9 @@ def collect_apps(token, reader=get_data, progress=None, cache=None, budget=25):
         if time.time()-sample.get("sampled_at",0)>900:
             sample = {}
         rows.append({"slug":slug,"name":name,"state":state,
+                     "version": version_field(app.get("version")), "version_latest": version_field(app.get("version_latest")),
+                     "update_available": boolean_field(app.get("update_available")),
+                     "protection": boolean_field(app.get("protected")),
                      "cpu_percent":sample.get("cpu_percent"),"memory_bytes":sample.get("memory_bytes"),
                      "memory_percent":sample.get("memory_percent"),"sampled_at":sample.get("sampled_at"),
                      "measurement_status":"cached" if sample else ("pending" if state=="started" else "not_running")})
