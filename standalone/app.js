@@ -123,7 +123,9 @@ function createPerformanceCard([key, name, unit, step]) {
   };
   canvas.addEventListener("pointermove", inspectPointer);
   canvas.addEventListener("pointerdown", inspectPointer);
-  canvas.addEventListener("pointerleave", () => inspect(-1));
+  canvas.addEventListener("pointerleave", event => {
+    if (event.pointerType !== "touch") inspect(-1);
+  });
   canvas.addEventListener("blur", () => inspect(-1));
   canvas.addEventListener("keydown", event => {
     if (!card.points.length || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;

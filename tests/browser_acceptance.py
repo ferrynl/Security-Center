@@ -48,6 +48,7 @@ with sync_playwright() as p:
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert "BETA 1" in page.locator("#build-version").inner_text()
         go("performance")
+        page.locator('[data-metric="cpu33"] .performance-chart-note').get_by_text("263 samples").wait_for()
         assert page.locator("#performance-detail").get_by_text("20.0%",exact=True).count()==2
         charts = page.locator("#performance-detail canvas")
         assert charts.count() == 10
