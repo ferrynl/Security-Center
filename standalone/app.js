@@ -25,14 +25,211 @@ async function refresh() {
     const warning=el("storage-warning");warning.hidden=d.history_storage==="ok";warning.textContent=d.history_storage==="unavailable"?"History cannot be saved. Live monitoring remains available.":"Checking persistent history storage.";
     const gib=v=>typeof v==="number"?(v/1073741824).toFixed(2)+" GiB":"Unavailable";
     for(const key of ["ram","swap"]){const m=d.memory?.[key];el(key+"-detail").textContent=m&&typeof m.total_bytes==="number"&&typeof m.available_bytes==="number"?gib(m.total_bytes-m.available_bytes)+" / "+gib(m.total_bytes):"Capacity unavailable";}
-    const performanceRows=[["CPU utilization",fmt(d.cpu?.utilization_percent)],["RAM usage",fmt(d.memory?.ram?.used_percent)],["Swap usage",fmt(d.memory?.swap?.used_percent)],["CPU pressure (5m)",fmt(d.cpu?.pressure_percent?.some?.avg300)],["Memory pressure (5m)",fmt(d.memory?.pressure_percent?.memory?.some?.avg300)],["I/O pressure (5m)",fmt(d.memory?.pressure_percent?.io?.some?.avg300)],...Object.entries(d.cpu?.cores??{}).map(([k,v])=>[k.toUpperCase(),fmt(v)])];
-    el("performance-detail").replaceChildren(...performanceRows.map(([name,value])=>{const row=document.createElement("article");row.className="metric";const title=document.createElement("h3"),number=document.createElement("strong");title.textContent=name;number.textContent=value;row.append(title,number);return row;}));
+    updatePerformance(d);
   } catch { el("status").textContent = "Diagnostics unavailable; previous values may be stale."; }
   finally { setTimeout(refresh, 5000); }
 }
 refresh();
 
 let lastHistory=null;
+let performanceHealth = {};
+let performanceCards = new Map();
+let performanceFailed = false;
+const performanceMetrics = [
+  ["cpu", "CPU utilization", "%"],
+  ["ram", "RAM usage", "%"],
+  ["swap", "Swap usage", "%"],
+  ["cpu_pressure", "CPU pressure (5m)", "%", 1],
+  ["memory_pressure", "Memory pressure (5m)", "%", 1],
+  ["io_pressure", "I/O pressure (5m)", "%", 1],
+  ["average_mhz", "CPU frequency", " MHz", 500],
+  ["cpu_temperature_c", "CPU temperature", " °C", 10],
+];
+
+const performanceValue = (value, unit) => Number.isFinite(value)
+  ? value.toFixed(1) + unit : "Unavailable";
+
+function updatePerformance(health) {
+  performanceHealth = health;
+  if (Object.keys(health.cpu?.cores ?? {}).some(key => !performanceCards.has(key))) {
+    drawPerformance();
+  } else {
+    updatePerformanceValues();
+  }
+}
+
+function updatePerformanceValues() {
+  const health = performanceHealth;
+  const hw = health.hardware ?? {};
+  el("hardware-detail").textContent = (hw.cpu_model ?? "CPU model unavailable")
+    + " · " + (hw.architecture ?? "Unknown architecture");
+  const values = {
+    cpu: health.cpu?.utilization_percent,
+    ram: health.memory?.ram?.used_percent,
+    swap: health.memory?.swap?.used_percent,
+    cpu_pressure: health.cpu?.pressure_percent?.some?.avg300,
+    memory_pressure: health.memory?.pressure_percent?.memory?.some?.avg300,
+    io_pressure: health.memory?.pressure_percent?.io?.some?.avg300,
+    ...health.cpu?.cores,
+    ...hw,
+  };
+  for (const [key, card] of performanceCards) {
+    card.current.textContent = performanceValue(values[key], card.unit);
+  }
+}
+
+function createPerformanceCard([key, name, unit, step]) {
+  const row = document.createElement("article");
+  row.className = "metric";
+  row.dataset.metric = key;
+  const title = document.createElement("h3");
+  title.textContent = name;
+  const current = document.createElement("strong");
+  current.textContent = "Unavailable";
+  const canvas = document.createElement("canvas");
+  const note = document.createElement("p");
+  note.className = "muted performance-chart-note";
+  note.id = "performance-note-" + key;
+  canvas.className = "performance-chart";
+  canvas.tabIndex = 0;
+  canvas.setAttribute("aria-label", name + " history");
+  canvas.setAttribute("aria-describedby", "performance-help " + note.id);
+  row.append(title, current, canvas, note);
+
+  const card = {row, current, canvas, note, unit, step, points: [], selected: -1};
+  const inspect = index => {
+    card.selected = index;
+    const point = card.points[index];
+    note.textContent = point
+      ? new Date(point.time * 1000).toLocaleString() + " · " + performanceValue(point.value, unit)
+        + (point.hourly ? " · Hourly average" : "")
+      : card.summary;
+  };
+  const inspectPointer = event => {
+    const rect = canvas.getBoundingClientRect();
+    const fraction = Math.max(0, Math.min(1, (event.clientX - rect.left - 44) / (rect.width - 54)));
+    const time = card.start + fraction * card.range;
+    let nearest = -1;
+    let distance = Infinity;
+    card.points.forEach((point, index) => {
+      const offset = Math.abs(point.time - time);
+      if (offset < distance && offset <= (point.hourly ? 1800 : 90)) {
+        nearest = index;
+        distance = offset;
+      }
+    });
+    inspect(nearest);
+    if (nearest < 0 && card.points.length) note.textContent = "No sample at this time";
+  };
+  canvas.addEventListener("pointermove", inspectPointer);
+  canvas.addEventListener("pointerdown", inspectPointer);
+  canvas.addEventListener("pointerleave", event => {
+    if (event.pointerType !== "touch") inspect(-1);
+  });
+  canvas.addEventListener("blur", () => inspect(-1));
+  canvas.addEventListener("keydown", event => {
+    if (!card.points.length || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const last = card.points.length - 1;
+    const from = card.selected < 0 ? last : card.selected;
+    const indices = {ArrowLeft: Math.max(0, from - 1), ArrowRight: Math.min(last, from + 1), Home: 0, End: last};
+    inspect(indices[event.key]);
+  });
+  return card;
+}
+
+function drawPerformanceCard(card, start, range, points) {
+  const {canvas, note, unit, step} = card;
+  const width = canvas.clientWidth;
+  if (!width) return;
+  const height = canvas.clientHeight;
+  const scale = window.devicePixelRatio || 1;
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
+  const ctx = canvas.getContext("2d");
+  ctx.scale(scale, scale);
+  const left = 44, right = width - 10, top = 9, bottom = height - 23;
+  const valid = points.filter(point => Number.isFinite(point.value));
+  const min = step ? Math.min(0, Math.floor(Math.min(...valid.map(point => point.value)) / step) * step) : 0;
+  const max = step ? Math.max(step, Math.ceil(Math.max(...valid.map(point => point.value)) / step) * step) : 100;
+  const x = time => left + (time - start) * (right - left) / range;
+  const y = value => bottom - (value - min) * (bottom - top) / (max - min);
+  ctx.font = "11px system-ui";
+  ctx.fillStyle = "#52657a";
+  ctx.strokeStyle = "#dce5ef";
+  for (const value of [min, max]) {
+    const line = y(value);
+    ctx.beginPath();
+    ctx.moveTo(left, line);
+    ctx.lineTo(right, line);
+    ctx.stroke();
+    ctx.textAlign = "right";
+    ctx.fillText(value + (unit === "%" ? "%" : ""), left - 5, line + 4);
+  }
+  ctx.textAlign = "left";
+  ctx.fillText(el("performance-range").selectedOptions[0].textContent + " ago", left, height - 4);
+  ctx.textAlign = "right";
+  ctx.fillText("Now", right, height - 4);
+
+  ctx.strokeStyle = ctx.fillStyle = "#1769d1";
+  ctx.lineWidth = 2;
+  const connects = (a, b) => Number.isFinite(a?.value) && Number.isFinite(b?.value)
+    && b.time - a.time <= (a.hourly || b.hourly ? 3601 : 180);
+  ctx.beginPath();
+  points.forEach((point, index) => {
+    if (!Number.isFinite(point.value)) return;
+    if (connects(points[index - 1], point)) ctx.lineTo(x(point.time), y(point.value));
+    else ctx.moveTo(x(point.time), y(point.value));
+  });
+  ctx.stroke();
+  points.forEach((point, index) => {
+    if (!Number.isFinite(point.value) || connects(points[index - 1], point) || connects(point, points[index + 1])) return;
+    ctx.beginPath();
+    ctx.arc(x(point.time), y(point.value), 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  Object.assign(card, {start, range, points, selected: -1});
+  card.summary = valid.length ? valid.length + (valid.length === 1 ? " sample" : " samples")
+    : "No measurements in this range";
+  note.textContent = card.summary;
+}
+
+function drawPerformance() {
+  if (el("performance").hidden) return;
+  const end = Date.now() / 1000;
+  const range = Number(el("performance-range").value);
+  const start = end - range;
+  const points = (lastHistory ?? []).filter(row => row.sampled_at >= start && row.sampled_at <= end);
+  const liveCores = Object.keys(performanceHealth.cpu?.cores ?? {});
+  const coreKeys = [...new Set([...liveCores, ...points.flatMap(row => Object.keys(row.cores ?? {}))])];
+  coreKeys.sort((a, b) => Number(a.slice(3)) - Number(b.slice(3)));
+  const metrics = [...performanceMetrics, ...coreKeys.map(key => [key, key.toUpperCase(), "%"])];
+  const next = new Map(metrics.map(spec => [spec[0], performanceCards.get(spec[0]) ?? createPerformanceCard(spec)]));
+  const grid = el("performance-detail");
+  if (next.size !== performanceCards.size || [...next.keys()].some(key => !performanceCards.has(key))) {
+    grid.replaceChildren(...[...next.values()].map(card => card.row));
+  }
+  performanceCards = next;
+  updatePerformanceValues();
+  const messages = [];
+  if (performanceFailed) messages.push(lastHistory ? "History refresh failed. Showing previous samples." : "History unavailable.");
+  else if (!lastHistory) messages.push("Loading history…");
+  if (liveCores.length > performanceHealth.history_core_limit) {
+    messages.push("Core history is stored for the first " + performanceHealth.history_core_limit + " cores.");
+  }
+  el("performance-status").textContent = messages.join(" ");
+  el("performance-status").hidden = !messages.length;
+  for (const [key, card] of performanceCards) {
+    const core = /^cpu\d+$/.test(key);
+    drawPerformanceCard(card, start, range, points.map(row => ({
+      time: row.sampled_at, hourly: row.hourly, value: core ? row.cores?.[key] : row[key],
+    })));
+  }
+}
+
+el("performance-range").addEventListener("change", drawPerformance);
+
 function drawHistory(history){
     const canvas=el("history"), ctx=canvas.getContext("2d");
     if(!canvas.clientWidth)return;
@@ -112,14 +309,25 @@ function renderIncidents(){
 el("incident-source").addEventListener("change",renderIncidents);
 el("incident-severity").addEventListener("change",renderIncidents);
 async function diagnostics(){
-  try {
-    const responses=await Promise.all(['api/history','api/incidents'].map(path=>fetch(path,{cache:'no-store'})));
-    if(responses.some(r=>!r.ok))throw new Error('Unavailable');
-    const [history,incidents]=await Promise.all(responses.map(r=>r.json()));
-    lastHistory=history;drawHistory(history);
-    incidentData=incidents;renderIncidents();
-  } catch {el("incidents").textContent="Diagnostics unavailable";}
-  finally {setTimeout(diagnostics,60000);}
+  const get = async path => {
+    const response = await fetch(path, {cache: "no-store"});
+    if (!response.ok) throw new Error("Unavailable");
+    return response.json();
+  };
+  const [history, incidents] = await Promise.allSettled([get("api/history"), get("api/incidents")]);
+  performanceFailed = history.status === "rejected";
+  if (!performanceFailed) {
+    lastHistory = history.value;
+    drawHistory(lastHistory);
+  }
+  drawPerformance();
+  if (incidents.status === "fulfilled") {
+    incidentData = incidents.value;
+    renderIncidents();
+  } else {
+    el("incidents").textContent = "Diagnostics unavailable";
+  }
+  setTimeout(diagnostics, 60000);
 }
 el("export").addEventListener("click",async()=>{
   try{
@@ -155,7 +363,7 @@ async function appStats(){
 appStats();
 
 function navigate(){const links=[...document.querySelectorAll("nav a")];const active=links.find(a=>a.hash===location.hash)||links[0];for(const link of links){const selected=link===active;el(link.hash.slice(1)).hidden=!selected;if(selected)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");}el("page-title").textContent=active.textContent;}
-window.addEventListener("hashchange",()=>{navigate();closeMenu();if(lastHistory)requestAnimationFrame(()=>drawHistory(lastHistory));});navigate();
+window.addEventListener("hashchange",()=>{navigate();closeMenu();requestAnimationFrame(() => { if (lastHistory) drawHistory(lastHistory); drawPerformance(); });});navigate();drawPerformance();
 function closeMenu(){el("main-nav").classList.remove("open");el("menu-toggle").setAttribute("aria-expanded","false");}
 el("menu-toggle").addEventListener("click",()=>{const open=el("main-nav").classList.toggle("open");el("menu-toggle").setAttribute("aria-expanded",String(open));});
 for(const link of document.querySelectorAll("#main-nav a"))link.addEventListener("click",closeMenu);
@@ -165,8 +373,6 @@ async function storageStats(){
     const r=await fetch("api/storage",{cache:"no-store"});
     if(!r.ok)throw new Error();
     const d=await r.json(), disk=d.filesystem??{}, b=d.backups??{};
-    const hw=d.hardware??{};
-    el("hardware-detail").textContent=(hw.cpu_model??"CPU model unavailable")+" · "+(hw.architecture??"Unknown architecture")+" · "+(hw.average_mhz==null?"Frequency unavailable":hw.average_mhz+" MHz")+" · "+(hw.cpu_temperature_c==null?"Temperature unavailable":hw.cpu_temperature_c+" °C");
     const gib=v=>typeof v==="number"?(v/1073741824).toFixed(1)+" GiB":"Unavailable";
     for(const [id,key] of [["disk-total","total_bytes"],["disk-used","used_bytes"],["disk-free","free_bytes"]])el(id).textContent=gib(disk[key]);
     el("disk-meter").hidden=typeof disk.used_percent!=="number";el("disk-meter").value=disk.used_percent??0;
@@ -207,7 +413,7 @@ storageStats();
 el("history").addEventListener("pointermove",e=>{if(!lastHistory?.length)return;const rect=e.currentTarget.getBoundingClientRect();const fraction=Math.max(0,Math.min(1,((e.clientX-rect.left)/rect.width*e.currentTarget.width-44)/(e.currentTarget.width-56)));const range=Number(el("trend-range").value), target=Date.now()/1000-range*(1-fraction);const nearest=lastHistory.reduce((a,b)=>Math.abs(a.sampled_at-target)<Math.abs(b.sampled_at-target)?a:b);el("chart-hover").textContent=Math.abs(nearest.sampled_at-target)>(range>86400?3600:120)?"No sample at this time":new Date(nearest.sampled_at*1000).toLocaleString()+" · CPU "+fmt(nearest.cpu)+" · RAM "+fmt(nearest.ram)+" · Swap "+fmt(nearest.swap);});
 el("history").addEventListener("pointerleave",()=>{el("chart-hover").textContent="";});
 
-window.addEventListener("resize",()=>{if(lastHistory)drawHistory(lastHistory);});
+window.addEventListener("resize", () => { if (lastHistory) drawHistory(lastHistory); drawPerformance(); });
 
 const securityLabels={
  non_root:["Non-root process","The app should run without root privileges."],

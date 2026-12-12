@@ -10,7 +10,7 @@ from pathlib import Path
 from security_center import cpu_snapshot, memory_snapshot
 from security_center.runtime_checks import check_runtime
 from security_center.supervisor import fetch_incidents
-from security_center.history import load_history, save_history
+from security_center.history import CORE_LIMIT, HARDWARE_LIMITS, load_history, save_history
 from security_center.apps import collect_apps
 from security_center.hardware import hardware_snapshot
 from security_center.local_usage import scan_usage
@@ -29,7 +29,7 @@ INCIDENTS = {}
 APPS = {}
 STORAGE = {}
 LOG_INTERVAL = 300
-BUILD = {"version": os.environ.get("SC_VERSION", "0.2.0-beta.1"), "sha": os.environ.get("SC_BUILD_SHA", "unknown")}
+BUILD = {"version": os.environ.get("SC_VERSION", "0.2.0-beta.2"), "sha": os.environ.get("SC_BUILD_SHA", "unknown")}
 PAGE = Path(__file__).with_name("index.html").read_bytes()
 
 
@@ -41,21 +41,27 @@ def collect():
     while True:
         cpu, previous = cpu_snapshot(previous)
         snapshot = {"cpu": cpu, "memory": memory_snapshot(), "sampled_at": time.time()}
-        persist = None
+        record = first or not HISTORY or snapshot['sampled_at'] - HISTORY[-1]['sampled_at'] >= 60
+        if record:
+            snapshot['hardware'] = hardware_snapshot()
+            snapshot['history_core_limit'] = CORE_LIMIT
         with LOCK:
             CACHE.update(snapshot)
-            if first or not HISTORY or snapshot['sampled_at'] - HISTORY[-1]['sampled_at'] >= 60:
-                HISTORY.append({'sampled_at': snapshot['sampled_at'],
-                                'cpu': cpu['utilization_percent'],
-                                'ram': snapshot['memory']['ram']['used_percent'],
-                                'swap': snapshot['memory']['swap']['used_percent'],
-                                'cores': dict(list(cpu['cores'].items())[:32]),
-                                'cpu_pressure': (cpu.get('pressure_percent') or {}).get('some',{}).get('avg300'),
-                                'memory_pressure': (snapshot['memory']['pressure_percent'].get('memory') or {}).get('some',{}).get('avg300'),
-                                'io_pressure': (snapshot['memory']['pressure_percent'].get('io') or {}).get('some',{}).get('avg300')})
+            if record:
+                HISTORY.append({
+                    'sampled_at': snapshot['sampled_at'],
+                    'cpu': cpu['utilization_percent'],
+                    'ram': snapshot['memory']['ram']['used_percent'],
+                    'swap': snapshot['memory']['swap']['used_percent'],
+                    'cores': dict(list(cpu['cores'].items())[:CORE_LIMIT]),
+                    'cpu_pressure': (cpu.get('pressure_percent') or {}).get('some', {}).get('avg300'),
+                    'memory_pressure': (snapshot['memory']['pressure_percent'].get('memory') or {}).get('some', {}).get('avg300'),
+                    'io_pressure': (snapshot['memory']['pressure_percent'].get('io') or {}).get('some', {}).get('avg300'),
+                    **{key: snapshot['hardware'][key] for key in HARDWARE_LIMITS},
+                })
                 persist = list(HISTORY)
                 first = False
-        if persist is not None:
+        if record:
             updated = merge_archive(ARCHIVE, persist)
             if updated != ARCHIVE and save_history(ARCHIVE_PATH, updated):
                 with LOCK:
@@ -136,7 +142,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ('/api/health', '/api/history', '/api/incidents', '/api/apps', '/api/storage', '/api/security', '/api/export'):
             with LOCK:
                 payload = {'/api/health': lambda: {**CACHE, 'build': BUILD},
-                           '/api/history': lambda: sorted([r for r in ARCHIVE if not HISTORY or r['sampled_at'] < HISTORY[0]['sampled_at']] + list(HISTORY), key=lambda r:r['sampled_at']),
+                           '/api/history': lambda: sorted([{**r, 'hourly': True} for r in ARCHIVE if not HISTORY or r['sampled_at'] < HISTORY[0]['sampled_at']] + list(HISTORY), key=lambda r:r['sampled_at']),
                            '/api/incidents': lambda: INCIDENTS,
                            '/api/apps': lambda: APPS,
                            '/api/storage': lambda: STORAGE,

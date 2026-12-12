@@ -65,7 +65,7 @@ jobs:
           else:
               raise AssertionError("No second CPU sample")
           assert "memory" in data
-          assert data['build']['version'] == '0.2.0-beta.1'
+          assert data['build']['version'] == '0.2.0-beta.2'
           assert len(data['build']['sha']) == 40
           assert data.get("history_storage") == "ok", data
           with urllib.request.urlopen("http://172.30.32.3:8099/api/history",timeout=2) as r:
