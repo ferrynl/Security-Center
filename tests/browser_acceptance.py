@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 ROOT=Path(__file__).resolve().parents[1]/"standalone"
 NOW=datetime.now(timezone.utc).timestamp()
 FIXTURES={
-"health":{"build":{"version":"0.2.0-beta.2","sha":"a"*40},"hardware":{"cpu_model":"Test CPU","architecture":"x86_64","average_mhz":2900,"cpu_temperature_c":50},"sampled_at":NOW,"history_storage":"ok","cpu":{"utilization_percent":20,"cores":{"cpu0":20}},"memory":{"ram":{"used_percent":30},"swap":{"used_percent":10}}},
+"health":{"build":{"version":"0.2.0-beta.3","sha":"a"*40},"hardware":{"cpu_model":"Test CPU","architecture":"x86_64","average_mhz":2900,"cpu_temperature_c":50},"sampled_at":NOW,"history_storage":"ok","cpu":{"utilization_percent":20,"cores":{"cpu0":20}},"memory":{"ram":{"used_percent":30},"swap":{"used_percent":10}}},
 "history":[{"sampled_at":NOW-25*3600,"cpu":12,"hourly":True}] + [
     {"sampled_at":NOW-60*i,"cpu":20+i%15,"ram":30,"swap":10,"cpu_pressure":1.4,
      "cores":{"cpu0":20,"cpu33":25}, "average_mhz":2800+i,"cpu_temperature_c":50}
@@ -19,6 +19,19 @@ FIXTURES={
 "security":{"scope":"Security Center Pro runtime only","checks":[{"key":"non_root","status":"ok"},{"key":"effective_capabilities","status":"warning"},{"key":"installed_image_cves","status":"unknown"}]},
 "export":{"schema_version":1}
 }
+
+FIXTURES["security"].update({
+    "inventory_status": "available",
+    "cve": {"status": "matched_build", "version": "0.2.0-beta.3", "architecture": "amd64",
+            "scanned_at": NOW, "digest": "sha256:" + "b" * 64, "total": 1, "fixable": 1,
+            "coverage": ["os-pkgs"], "findings": [{"id": "CVE-fixture", "severity": "HIGH",
+            "package": "example", "installed": "1", "fixed": "2"}]},
+    "apps": [{"app": "Christmas Control Center", "slug": "local_twinkly_kerst", "version": "2.0.3",
+              "status": "not_imported", "checks": []}],
+    "history": [{"sampled_at": NOW, "build": {"version": "0.2.0-beta.3"}, "cve": {"total": 1},
+                 "checks": {"non_root": "ok"}, "apps": {"reported": 0}}],
+})
+FIXTURES["security/reports"] = {"status": "saved"}
 
 def route_request(route):
     path=route.request.url.split("http://sc.test/",1)[-1]
@@ -46,7 +59,7 @@ with sync_playwright() as p:
             if width==360:
                 assert page.locator("#menu-toggle").get_attribute("aria-expanded")=="false"
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        assert "BETA 2" in page.locator("#build-version").inner_text()
+        assert "BETA 3" in page.locator("#build-version").inner_text()
         go("performance")
         page.locator('[data-metric="cpu33"] .performance-chart-note').get_by_text("263 samples").wait_for()
         assert page.locator("#performance-detail").get_by_text("20.0%",exact=True).count()==2
@@ -69,6 +82,19 @@ with sync_playwright() as p:
         with page.expect_response("http://sc.test/api/security"):
             page.locator("#security-run").click()
         page.get_by_text("1 passed",exact=False).wait_for()
+        page.get_by_text("1 findings · 1 with fixes reported", exact=True).wait_for()
+        page.get_by_text("Show findings", exact=True).click()
+        page.get_by_text("CVE-fixture · HIGH · example 1 · Fix: 2", exact=True).wait_for()
+        page.locator("#security-app").select_option("local_twinkly_kerst")
+        page.locator("#security-file").set_input_files({
+            "name": "report.json", "mimeType": "application/json", "buffer": b"{}",
+        })
+        with page.expect_request("http://sc.test/api/security/reports") as upload:
+            page.locator("#security-import button[type=submit]").click()
+        assert upload.value.headers["x-security-center-import"] == "1"
+        assert upload.value.post_data_json["slug"] == "local_twinkly_kerst"
+        page.get_by_text("Report imported.", exact=True).wait_for()
+        assert "1 scan findings" in page.locator("#security-history").inner_text()
         go("applications")
         page.get_by_text("cloudflare_tunnel",exact=False).wait_for()
         assert "app_started" in page.locator("#tunnel").inner_text()

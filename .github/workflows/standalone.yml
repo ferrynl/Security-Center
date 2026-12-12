@@ -2,9 +2,9 @@ name: Standalone Pro acceptance
 on:
   push:
     branches: [main]
-    paths: ['standalone/**', 'security_center/**', 'tests/browser_acceptance.py', '.github/workflows/standalone.yml']
+    paths: ['standalone/**', 'security_center/**', 'tests/browser_acceptance.py', 'tools/publish_scan_evidence.py', '.github/workflows/standalone.yml']
   pull_request:
-    paths: ['standalone/**', 'security_center/**', 'tests/browser_acceptance.py', '.github/workflows/standalone.yml']
+    paths: ['standalone/**', 'security_center/**', 'tests/browser_acceptance.py', 'tools/publish_scan_evidence.py', '.github/workflows/standalone.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -65,9 +65,22 @@ jobs:
           else:
               raise AssertionError("No second CPU sample")
           assert "memory" in data
-          assert data['build']['version'] == '0.2.0-beta.2'
+          assert data['build']['version'] == '0.2.0-beta.3'
           assert len(data['build']['sha']) == 40
           assert data.get("history_storage") == "ok", data
+          with urllib.request.urlopen("http://172.30.32.3:8099/api/export",timeout=2) as r:
+              export=json.load(r)
+          assert export["schema_version"] == 3 and export["build"] == data["build"]
+          assert "local_aggregate" in export["storage"] and "visible_files" not in export["storage"]
+          assert export["coverage"]["install_scan"] == "unavailable"
+          malformed = urllib.request.Request("http://172.30.32.3:8099/api/security/reports", data=b"{}", headers={"Content-Type":"application/json"})
+          import urllib.error
+          try:
+              urllib.request.urlopen(malformed, timeout=2)
+          except urllib.error.HTTPError as error:
+              assert error.code == 415
+          else:
+              raise AssertionError("Report import accepted without its request header")
           with urllib.request.urlopen("http://172.30.32.3:8099/api/history",timeout=2) as r:
               history=json.load(r)
           assert history and history[0]["sampled_at"] > 0
@@ -114,9 +127,12 @@ jobs:
         with:
           version: 'v0.77.0'
           image-ref: security-center-pro:test
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: '1'
+          scanners: vuln
+          format: json
+          output: trivy-release.json
+          exit-code: '0'
+      - name: Require fixes for high and critical vulnerabilities
+        run: python3 tools/publish_scan_evidence.py --gate trivy-release.json
       - name: Stage exact tested image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
@@ -131,5 +147,46 @@ jobs:
             exit 1
           fi
           docker tag security-center-pro:test "$image"
-          docker push "$image"
+          docker push "$image" | tee image-push.log
+          digest="$(sed -nE 's/.*digest: (sha256:[0-9a-f]{64}).*/\1/p' image-push.log)"
+          version="$(docker run --rm --entrypoint python security-center-pro:test -c 'import os; print(os.environ["SC_VERSION"])')"
+          python3 tools/publish_scan_evidence.py trivy-release.json "$version" "$GITHUB_SHA" "$ARCH" "$digest" "$ARCH.json"
           docker logout ghcr.io
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: release-evidence-${{ matrix.arch }}
+          path: ${{ matrix.arch }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-evidence:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: native
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-evidence-*
+          path: scan-evidence
+          merge-multiple: true
+      - name: Publish records for this immutable candidate
+        run: |
+          set -euo pipefail
+          target="release-evidence/$GITHUB_SHA"
+          test ! -e "$target"
+          test -s scan-evidence/amd64.json
+          test -s scan-evidence/aarch64.json
+          mkdir -p "$target"
+          cp scan-evidence/{amd64,aarch64}.json "$target/"
+          git add "$target"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Publish scan evidence for $GITHUB_SHA"
+          git pull --rebase origin main
+          git push origin HEAD:main
