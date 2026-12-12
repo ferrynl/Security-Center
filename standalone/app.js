@@ -298,6 +298,7 @@ function renderIncidents(){
      card.dataset.key=source+":"+g.category;card.open=openCards.has(card.dataset.key);
      const summary=make("summary",g.severity.toUpperCase()+" · "+guide[0]+" · "+g.count+" occurrences");
      card.append(summary,make("p", "First: "+incidentTime(g.first_seen)+" | Last: "+incidentTime(g.last_seen)+(g.undated?" | Undated: "+g.undated:"")),make("p",guide[1]),make("p","Recommended checks: "+guide[2]),make("small","Observed in logs; current fault and recovery status unverified."));
+     for(const context of g.contexts??[]){card.append(make("p","Observed context: "+Object.entries(context).map(([k,v])=>k.replaceAll("_"," ")+": "+v).join(" · ")));}
      box.append(card);
    }
    if(data.report.input_truncated||data.status==="partial")box.append(make("p","Partial log coverage; counts may be incomplete."));
@@ -389,6 +390,9 @@ async function storageStats(){
     points.forEach((p,i)=>{if(typeof p.size_mb!=="number")return;const height=(bottom-top)*p.size_mb/max;ctx.fillStyle=i>0&&typeof points[i-1].size_mb==="number"&&p.size_mb>=1.5*points[i-1].size_mb?"#b45309":"#1769d1";ctx.fillRect(left+i*width+2,bottom-height,Math.max(1,width-4),height);});
     if(!points.length){ctx.fillStyle="#52657a";ctx.fillText("No backup data available",left,top+24);}
     else {ctx.fillStyle="#52657a";ctx.fillText("Older",left,bottom+20);ctx.fillText("Latest",right-55,bottom+20);}
+    const coverage=b.coverage??{};
+    el("backup-coverage").replaceChildren(...(coverage.apps??[]).map(app=>{const p=document.createElement("p");p.textContent=app.slug+" · "+(app.last_backup?"Last observed backup: "+new Date(app.last_backup).toLocaleString():"Backup membership not verified")+" · Restore not verified";return p;}));
+    if(!coverage.apps?.length)el("backup-coverage").textContent="Backup membership unavailable or collecting.";
     const files=d.visible_files??{};
     const lines=[files.status??"Unavailable"];
     if(typeof files.bytes==="number"){lines.push("Visible logical size: "+gib(files.bytes),"Database candidates: "+gib(files.database_candidate_bytes),"Archive candidates: "+gib(files.archive_candidate_bytes));for(const item of files.largest??[])lines.push(item.path+" · "+gib(item.bytes));}

@@ -102,3 +102,47 @@ def disk_health(token, reader=get_data):
         return {"status":"unavailable","lifetime_used_percent":None,"scope":"Supervisor data-disk lifetime estimate; not full SMART"}
     return {"status":"reported","lifetime_used_percent":value,
             "warning":value>=80,"scope":"Supervisor data-disk lifetime estimate; not full SMART"}
+
+def backup_coverage(token, apps, reader=get_data):
+    """Report only explicit app membership from bounded backup metadata."""
+    from .apps import SLUG
+    import re
+    import time
+    data = reader("/backups", token)
+    rows = {a["slug"]: {"slug": a["slug"], "last_backup": None, "restore_verified": False}
+            for a in apps[:128] if isinstance(a.get("slug"), str) and SLUG.fullmatch(a["slug"])}
+    result = {"status": "unavailable", "apps": list(rows.values()), "inspected": 0,
+              "scope": "Explicit membership in up to 12 recent backups; restore not tested"}
+    if not isinstance(data, dict) or not isinstance(data.get("backups"), list):
+        return result
+    candidates = []
+    for item in data["backups"][:1000]:
+        if not isinstance(item, dict):
+            continue
+        slug = item.get("slug")
+        try:
+            stamp = datetime.fromisoformat(item["date"])
+            if stamp.tzinfo is None or not isinstance(slug, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", slug):
+                continue
+        except (ValueError, KeyError, TypeError):
+            continue
+        candidates.append((stamp, slug))
+    deadline = time.monotonic() + 20
+    for stamp, slug in sorted(candidates, reverse=True)[:12]:
+        if time.monotonic() >= deadline:
+            break
+        detail = reader("/backups/" + slug + "/info", token)
+        if not isinstance(detail, dict):
+            continue
+        members = detail.get("addons")
+        if not isinstance(members, list):
+            continue
+        result["inspected"] += 1
+        for member in members[:256]:
+            key = member.get("slug") if isinstance(member, dict) else member
+            if isinstance(key, str) and key in rows and rows[key]["last_backup"] is None:
+                rows[key]["last_backup"] = stamp.isoformat()
+    result["status"] = "partial" if result["inspected"] else "unavailable"
+    for row in rows.values():
+        row["status"] = "membership_reported" if row["last_backup"] else "not_verified"
+    return result

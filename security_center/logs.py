@@ -20,6 +20,24 @@ SOURCES = frozenset(("core", "supervisor", "host", "addon", "cloudflare", "mqtt"
 STAMP = re.compile(r"^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})?)")
 
 
+def safe_context(line, category, source):
+    context = {}
+    if source == "host" and category in ("storage_error", "filesystem_error", "disk_full"):
+        match = re.search(r"\b(?:dev(?:ice)?[ =:]+|EXT4-fs \()(sd[a-z]{1,3}\d{0,3}|nvme\d{1,3}n\d{1,3}(?:p\d{1,3})?|mmcblk\d{1,3}(?:p\d{1,3})?|dm-\d{1,3})(?=[\s,):]|$)", line, re.I)
+        if match:
+            context["device"] = match[1].lower()
+        match = re.search(r"\bsector[ =:]+(\d{1,18})(?!\d)", line, re.I)
+        if match:
+            context["sector"] = int(match[1])
+    if category == "invalid_configuration":
+        match = re.search(r"\b(configuration|automations|scripts|known_devices|secrets)\.yaml\b", line, re.I)
+        if match:
+            context["configuration_file"] = match[1].lower() + ".yaml"
+        if re.search(r"unacceptable character", line, re.I):
+            context["reason"] = "invalid_character"
+    return context
+
+
 def analyze_logs(lines, source, *, max_lines=5000, max_events=500):
     """Classify a bounded iterable; export only fixed categories and parsed timestamps."""
     if source not in SOURCES:
@@ -49,10 +67,13 @@ def analyze_logs(lines, source, *, max_lines=5000, max_events=500):
         for category, severity, pattern in RULES:
             if re.search(pattern, line, re.IGNORECASE):
                 counts[category] += 1
-                events.append(dict(source=source, category=category, severity=severity, timestamp=timestamp))
+                context = safe_context(line, category, source)
+                events.append(dict(source=source, category=category, severity=severity, timestamp=timestamp, context=context))
                 group = groups.setdefault(category, dict(source=source, category=category, severity=severity,
                     count=0, first_seen=None, last_seen=None, undated=0))
                 group["count"] += 1
+                if context and context not in group.setdefault("contexts", []) and len(group["contexts"]) < 8:
+                    group["contexts"].append(context)
                 if timestamp is None:
                     group["undated"] += 1
                 else:

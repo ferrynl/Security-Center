@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.4
+- Read explicit backup membership per installed app with bounded Supervisor requests. Restore remains unverified.
+- Include allowlisted disk device, sector and configuration context in grouped incidents without raw log disclosure.
+
 ## 0.2.0 (unreleased)
 - Standalone administrator ingress dashboard with CPU, memory, swap and pressure.
 - Bounded categorized Supervisor log collection and sanitized export.

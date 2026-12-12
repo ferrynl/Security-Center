@@ -20,7 +20,7 @@ from security_center.hardware import hardware_snapshot
 from security_center.local_usage import scan_usage
 from security_center.daily_storage import record_daily
 from security_center.archive import load_archive, merge_archive
-from security_center.storage import filesystem_usage, backup_inventory, supervisor_disk_usage, disk_health
+from security_center.storage import filesystem_usage, backup_inventory, supervisor_disk_usage, disk_health, backup_coverage
 
 INGRESS = ipaddress.ip_address("172.30.32.2")
 LOCK = threading.Lock()
@@ -33,7 +33,7 @@ INCIDENTS = {}
 APPS = {}
 STORAGE = {}
 LOG_INTERVAL = 300
-BUILD = {"version": os.environ.get("SC_VERSION", "0.2.0-beta.3"), "sha": os.environ.get("SC_BUILD_SHA", "unknown")}
+BUILD = {"version": os.environ.get("SC_VERSION", "0.2.0-beta.4"), "sha": os.environ.get("SC_BUILD_SHA", "unknown")}
 PAGE = Path(__file__).with_name("index.html").read_bytes()
 SECURITY_PATH = HISTORY_PATH.with_name("security-history.json")
 REPORT_PATH = HISTORY_PATH.with_name("app-security-reports.json")
@@ -143,9 +143,12 @@ def collect_storage():
         if time.monotonic() >= next_probe:
             next_probe = time.monotonic() + 21600
             attribution = supervisor_disk_usage(token)
+        with LOCK:
+            app_snapshot = list(APPS.get('apps', []))
+        coverage = backup_coverage(token, app_snapshot)
         visible = scan_usage('/data')
         daily = record_daily(HISTORY_PATH.with_name('daily-storage.json'), visible)
-        report = {'sampled_at': time.time(), 'filesystem': filesystem_usage(), 'backups': backup_inventory(token), 'attribution': attribution, 'hardware': hardware_snapshot(), 'visible_files': visible, 'daily_database': daily, 'disk_health': disk_health(token)}
+        report = {'sampled_at': time.time(), 'filesystem': filesystem_usage(), 'backups': {**backup_inventory(token), 'coverage': coverage}, 'attribution': attribution, 'hardware': hardware_snapshot(), 'visible_files': visible, 'daily_database': daily, 'disk_health': disk_health(token)}
         with LOCK:
             STORAGE.update(report)
         time.sleep(300)
