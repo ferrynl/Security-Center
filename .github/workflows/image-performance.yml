@@ -24,6 +24,9 @@ jobs:
           - {repo: ha-twinkly, image: christmas-control-center-aarch64, platform: linux/arm64}
           - {repo: ha-mybanksflow, image: mybanksflow-amd64, platform: linux/amd64}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Inventory published image
         env:
           GH_TOKEN: ${{ github.token }}
@@ -32,7 +35,12 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
-          tag=$(gh api "repos/ferrynl/$REPO/releases/latest" --jq .tag_name)
+          tag=$(python3 tools/resolve_stable.py "$REPO")
+          if [[ "$tag" == NOT_RELEASED ]]; then
+            echo "NOT_RELEASED: $REPO — performance inventory not performed" >> "$GITHUB_STEP_SUMMARY"
+            printf '{"status":"NOT_RELEASED","measured":false}\n' > performance.json
+            exit 0
+          fi
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           ref="ghcr.io/ferrynl/$IMAGE:${tag#v}"
           start=$(date +%s%N)

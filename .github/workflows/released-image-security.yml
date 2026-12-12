@@ -31,6 +31,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Resolve published stable release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -38,10 +41,18 @@ jobs:
           IMAGE: ${{ matrix.image }}
         run: |
           set -euo pipefail
-          tag=$(gh api "repos/ferrynl/$REPO/releases/latest" --jq .tag_name)
+          tag=$(python3 tools/resolve_stable.py "$REPO")
+          if [[ "$tag" == NOT_RELEASED ]]; then
+            echo "RELEASE_STATUS=NOT_RELEASED" >> "$GITHUB_ENV"
+            echo "NOT_RELEASED: $REPO — security scan not performed" >> "$GITHUB_STEP_SUMMARY"
+            printf '{"status":"NOT_RELEASED","scan_performed":false}\n' > release-status.json
+            exit 0
+          fi
+          echo "RELEASE_STATUS=RELEASED" >> "$GITHUB_ENV"
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "IMAGE_REF=ghcr.io/ferrynl/$IMAGE:${tag#v}" >> "$GITHUB_ENV"
       - name: Fetch exact image architecture
+        if: env.RELEASE_STATUS == 'RELEASED'
         env:
           IMAGE: ${{ matrix.image }}
         run: |
@@ -50,6 +61,7 @@ jobs:
           docker pull --platform "$platform" "$IMAGE_REF"
           docker image inspect "$IMAGE_REF" --format '{{json .RepoDigests}}'
       - name: Full vulnerability inventory
+        if: env.RELEASE_STATUS == 'RELEASED'
         uses: aquasecurity/trivy-action@0.35.0
         with:
           version: 'v0.77.0'
@@ -62,6 +74,7 @@ jobs:
           output: vulnerabilities.json
           exit-code: '0'
       - name: Validate report and summarize
+        if: env.RELEASE_STATUS == 'RELEASED'
         run: |
           python - <<'PY'
           import json, os, collections
@@ -79,7 +92,7 @@ jobs:
                   print(f"| {sev} | {totals[sev]} | {fixable[sev]} |", file=out)
           PY
       - name: Preserve full scan evidence
-        if: always()
+        if: always() && env.RELEASE_STATUS == 'RELEASED'
         uses: actions/upload-artifact@v4
         with:
           name: cves-${{ matrix.image }}
@@ -87,6 +100,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Fail on fixable vulnerabilities at every known severity
+        if: env.RELEASE_STATUS == 'RELEASED'
         run: |
           python - <<'PY'
           import json
@@ -95,3 +109,10 @@ jobs:
           if pending:
               raise SystemExit(f"{len(pending)} reported findings have fixes; triage required")
           PY
+      - name: Preserve unreleased status
+        if: env.RELEASE_STATUS == 'NOT_RELEASED'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-status-${{ matrix.image }}
+          path: release-status.json
+          if-no-files-found: error
