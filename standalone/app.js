@@ -209,12 +209,16 @@ window.addEventListener("resize",()=>{if(lastHistory)drawHistory(lastHistory);})
 const securityLabels={
  non_root:["Non-root process","The app should run without root privileges."],
  effective_capabilities:["Linux capabilities","The running process should have no effective Linux capabilities."],
- no_new_privileges:["Privilege escalation protection","NoNewPrivs prevents gaining new privileges through exec."],
+ no_new_privileges:["Privilege escalation protection","NoNewPrivs prevents gaining new privileges through exec. If ATTENTION appears, update Pro; do not disable Home Assistant protection mode or grant additional privileges. The check is local to this process."],
  private_data_directory:["Private diagnostics directory","The directory must be owned by this app and inaccessible to other users."],
  installed_image_cves:["Installed image vulnerabilities","Not connected to a verified installed-image scan."],
  other_app_security_checks:["Other applications’ internal checks","Not collected by Pro yet."]
 };
+let securityTimer, securityBusy=false;
 async function securityChecks(){
+ if(securityBusy)return;
+ clearTimeout(securityTimer);securityBusy=true;
+ el("security-run").disabled=true;el("security-run-status").textContent="Running local security checks…";
  try{
   const response=await fetch("api/security",{cache:"no-store"});
   if(!response.ok)throw Error();
@@ -228,7 +232,11 @@ async function securityChecks(){
     detail.textContent=label[1];row.append(title,badge,detail);return row;
   });
   el("security-checks").replaceChildren(...rows);
- }catch{el("security-checks").textContent="Security check results unavailable.";}
- finally{setTimeout(securityChecks,60000);}
+  const counts={ok:0,warning:0,unknown:0};for(const check of data.checks??[])counts[Object.hasOwn(counts,check.status)?check.status:"unknown"]++;
+  el("security-run-status").textContent="Checked "+new Date().toLocaleString()+" · "+counts.ok+" passed · "+counts.warning+" attention · "+counts.unknown+" not verified";
+ }catch{el("security-checks").textContent="Security check results unavailable.";el("security-run-status").textContent="Check failed; retry or inspect app logs.";}
+ finally{securityBusy=false;el("security-run").disabled=false;securityTimer=setTimeout(securityChecks,60000);}
+
 }
+el("security-run").addEventListener("click",securityChecks);
 securityChecks();

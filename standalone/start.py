@@ -1,5 +1,6 @@
 """Prepare only the private history directory, then permanently drop privileges."""
 import os
+import ctypes
 
 UID = GID = 10001
 if os.getuid() == 0:
@@ -25,5 +26,9 @@ if os.getuid() == 0:
     os.setuid(UID)
 if os.getuid() != UID or os.getgid() != GID:
     raise SystemExit("Unexpected runtime identity")
+# Irreversible Linux process flag, inherited across exec; requires no extra capabilities.
+libc = ctypes.CDLL(None, use_errno=True)
+if libc.prctl(38, 1, 0, 0, 0) != 0:
+    print("Could not enable no-new-privileges; runtime check will report actual state", flush=True)
 os.environ.setdefault("SC_HISTORY_PATH", "/data/security-center/history.json")
 os.execv("/usr/local/bin/python", ["python", "/app/standalone/server.py"])

@@ -46,6 +46,9 @@ with sync_playwright() as p:
         page.get_by_text("Non-root process",exact=True).wait_for()
         for status in ("PASS","ATTENTION","NOT VERIFIED"):
             assert page.locator("#security-checks").get_by_text(status,exact=True).is_visible()
+        with page.expect_response("http://sc.test/api/security"):
+            page.locator("#security-run").click()
+        page.get_by_text("1 passed",exact=False).wait_for()
         go("applications")
         page.get_by_text("cloudflare_tunnel",exact=False).wait_for()
         assert "app_started" in page.locator("#tunnel").inner_text()
