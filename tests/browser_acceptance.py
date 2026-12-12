@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 ROOT=Path(__file__).resolve().parents[1]/"standalone"
 NOW=datetime.now(timezone.utc).timestamp()
 FIXTURES={
-"health":{"build":{"version":"0.2.0-beta.1","sha":"a"*40},"hardware":{"cpu_model":"Test CPU","architecture":"x86_64","average_mhz":2900,"cpu_temperature_c":50},"sampled_at":NOW,"history_storage":"ok","cpu":{"utilization_percent":20,"cores":{"cpu0":20}},"memory":{"ram":{"used_percent":30},"swap":{"used_percent":10}}},
+"health":{"build":{"version":"0.2.0-beta.2","sha":"a"*40},"hardware":{"cpu_model":"Test CPU","architecture":"x86_64","average_mhz":2900,"cpu_temperature_c":50},"sampled_at":NOW,"history_storage":"ok","cpu":{"utilization_percent":20,"cores":{"cpu0":20}},"memory":{"ram":{"used_percent":30},"swap":{"used_percent":10}}},
 "history":[{"sampled_at":NOW-25*3600,"cpu":12,"hourly":True}] + [
     {"sampled_at":NOW-60*i,"cpu":20+i%15,"ram":30,"swap":10,"cpu_pressure":1.4,
      "cores":{"cpu0":20,"cpu33":25}, "average_mhz":2800+i,"cpu_temperature_c":50}
@@ -46,7 +46,7 @@ with sync_playwright() as p:
             if width==360:
                 assert page.locator("#menu-toggle").get_attribute("aria-expanded")=="false"
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        assert "BETA 1" in page.locator("#build-version").inner_text()
+        assert "BETA 2" in page.locator("#build-version").inner_text()
         go("performance")
         page.locator('[data-metric="cpu33"] .performance-chart-note').get_by_text("263 samples").wait_for()
         assert page.locator("#performance-detail").get_by_text("20.0%",exact=True).count()==2

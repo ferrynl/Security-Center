@@ -8,7 +8,7 @@ WORKDIR /app
 COPY security_center /app/security_center
 COPY standalone /app/standalone
 ARG SC_BUILD_SHA=unknown
-ENV SC_BUILD_SHA=$SC_BUILD_SHA SC_VERSION=0.2.0-beta.1
+ENV SC_BUILD_SHA=$SC_BUILD_SHA SC_VERSION=0.2.0-beta.2
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app
 EXPOSE 8099
 CMD ["python", "/app/standalone/start.py"]

@@ -29,7 +29,7 @@ INCIDENTS = {}
 APPS = {}
 STORAGE = {}
 LOG_INTERVAL = 300
-BUILD = {"version": os.environ.get("SC_VERSION", "0.2.0-beta.1"), "sha": os.environ.get("SC_BUILD_SHA", "unknown")}
+BUILD = {"version": os.environ.get("SC_VERSION", "0.2.0-beta.2"), "sha": os.environ.get("SC_BUILD_SHA", "unknown")}
 PAGE = Path(__file__).with_name("index.html").read_bytes()
 
 
