@@ -1,9 +1,9 @@
 """Bounded hourly averages for thirty-day trends."""
 import math
 import time
-from .history import load_history, save_history
+from .history import CORE_LIMIT, HARDWARE_LIMITS, load_history
 
-KEYS = ("cpu", "ram", "swap", "cpu_pressure", "memory_pressure", "io_pressure")
+KEYS = ("cpu", "ram", "swap", "cpu_pressure", "memory_pressure", "io_pressure", *HARDWARE_LIMITS)
 
 def hourly_sample(rows, now=None):
     now = time.time() if now is None else now
@@ -22,7 +22,7 @@ def hourly_sample(rows, now=None):
             if type(value) in (int,float) and math.isfinite(value):
                 cores.setdefault(key, []).append(value)
     if cores:
-        result["cores"] = {k:round(sum(v)/len(v),2) for k,v in list(cores.items())[:32]}
+        result["cores"] = {k:round(sum(v)/len(v),2) for k,v in list(cores.items())[:CORE_LIMIT]}
     return result
 
 def load_archive(path, now=None):

@@ -7,8 +7,12 @@ from datetime import datetime, timezone
 ROOT=Path(__file__).resolve().parents[1]/"standalone"
 NOW=datetime.now(timezone.utc).timestamp()
 FIXTURES={
-"health":{"build":{"version":"0.2.0-beta.1","sha":"a"*40},"sampled_at":NOW,"history_storage":"ok","cpu":{"utilization_percent":20,"cores":{"cpu0":20}},"memory":{"ram":{"used_percent":30},"swap":{"used_percent":10}}},
-"history":[{"sampled_at":NOW-60*i,"cpu":20+i%15,"ram":30,"swap":10} for i in range(263,0,-1)],
+"health":{"build":{"version":"0.2.0-beta.1","sha":"a"*40},"hardware":{"cpu_model":"Test CPU","architecture":"x86_64","average_mhz":2900,"cpu_temperature_c":50},"sampled_at":NOW,"history_storage":"ok","cpu":{"utilization_percent":20,"cores":{"cpu0":20}},"memory":{"ram":{"used_percent":30},"swap":{"used_percent":10}}},
+"history":[{"sampled_at":NOW-25*3600,"cpu":12,"hourly":True}] + [
+    {"sampled_at":NOW-60*i,"cpu":20+i%15,"ram":30,"swap":10,"cpu_pressure":1.4,
+     "cores":{"cpu0":20,"cpu33":25}, "average_mhz":2800+i,"cpu_temperature_c":50}
+    for i in range(263,0,-1)
+],
 "incidents":{k:{"status":"ok","report":{"lines_scanned":199,"events":[],"groups":[{"category":"storage_error","severity":"critical","count":12,"first_seen":"2026-12-11T09:26:46+01:00","last_seen":"2026-12-11T09:27:43+01:00","undated":0}] if k=="host" else []}} for k in ("core","host","supervisor")},
 "apps":{"status":"collecting_stats","tunnel":"app_started","apps":[{"slug":"cloudflare_tunnel","state":"started","cpu_percent":1,"memory_bytes":100}]},
 "storage":{"filesystem":{"total_bytes":503266492416,"used_bytes":145000000000,"free_bytes":336000000000,"used_percent":29},"backups":{"backups":[{"date":"2026-12-11T13:00:00+01:00","size_mb":3220,"type":"partial"},{"date":"2026-12-11T10:00:00+01:00","size_mb":14136,"type":"partial"},{"date":"2026-12-11T09:00:00+01:00","size_mb":5700,"type":"partial"}],"growth":{"percent":-77.2,"warning":False}},"attribution":{"apps":[{"slug":"test_app","reported_bytes":100}]},"daily_database":{"rows":[]},"disk_health":{"lifetime_used_percent":85,"warning":True}},
@@ -45,6 +49,18 @@ with sync_playwright() as p:
         assert "BETA 1" in page.locator("#build-version").inner_text()
         go("performance")
         assert page.locator("#performance-detail").get_by_text("20.0%",exact=True).count()==2
+        charts = page.locator("#performance-detail canvas")
+        assert charts.count() == 10
+        assert page.locator('[data-metric="io_pressure"] .performance-chart-note').inner_text() == "No measurements in this range"
+        temperature = page.locator('[data-metric="cpu_temperature_c"]')
+        assert temperature.locator("strong").inner_text() == "50.0 °C"
+        temperature.locator("canvas").press("End")
+        assert "50.0 °C" in temperature.locator(".performance-chart-note").inner_text()
+        assert page.locator('[data-metric="cpu33"] .performance-chart-note').inner_text() == "263 samples"
+        page.locator("#performance-range").select_option("604800")
+        cpu = page.locator('[data-metric="cpu"]')
+        cpu.locator("canvas").press("Home")
+        assert "12.0% · Hourly average" in cpu.locator(".performance-chart-note").inner_text()
         go("security")
         page.get_by_text("Non-root process",exact=True).wait_for()
         for status in ("PASS","ATTENTION","NOT VERIFIED"):
