@@ -12,6 +12,7 @@ FIXTURES={
 "incidents":{k:{"status":"ok","report":{"lines_scanned":199,"events":[],"groups":[{"category":"storage_error","severity":"critical","count":12,"first_seen":"2026-12-11T09:26:46+01:00","last_seen":"2026-12-11T09:27:43+01:00","undated":0}] if k=="host" else []}} for k in ("core","host","supervisor")},
 "apps":{"status":"collecting_stats","tunnel":"app_started","apps":[{"slug":"cloudflare_tunnel","state":"started","cpu_percent":1,"memory_bytes":100}]},
 "storage":{"filesystem":{"total_bytes":503266492416,"used_bytes":145000000000,"free_bytes":336000000000,"used_percent":29},"backups":{"backups":[{"date":"2026-12-11T13:00:00+01:00","size_mb":3220,"type":"partial"},{"date":"2026-12-11T10:00:00+01:00","size_mb":14136,"type":"partial"},{"date":"2026-12-11T09:00:00+01:00","size_mb":5700,"type":"partial"}],"growth":{"percent":-77.2,"warning":False}},"attribution":{"apps":[{"slug":"test_app","reported_bytes":100}]},"daily_database":{"rows":[]},"disk_health":{"lifetime_used_percent":85,"warning":True}},
+"security":{"scope":"Security Center Pro runtime only","checks":[{"key":"non_root","status":"ok"},{"key":"effective_capabilities","status":"warning"},{"key":"installed_image_cves","status":"unknown"}]},
 "export":{"schema_version":1}
 }
 
@@ -41,6 +42,10 @@ with sync_playwright() as p:
             if width==360:
                 assert page.locator("#menu-toggle").get_attribute("aria-expanded")=="false"
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        go("security")
+        page.get_by_text("Non-root process",exact=True).wait_for()
+        for status in ("PASS","ATTENTION","NOT VERIFIED"):
+            assert page.locator("#security-checks").get_by_text(status,exact=True).is_visible()
         go("applications")
         page.get_by_text("cloudflare_tunnel",exact=False).wait_for()
         assert "app_started" in page.locator("#tunnel").inner_text()
