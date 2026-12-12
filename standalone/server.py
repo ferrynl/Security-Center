@@ -8,6 +8,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from security_center import cpu_snapshot, memory_snapshot
+from security_center.runtime_checks import check_runtime
 from security_center.supervisor import fetch_incidents
 from security_center.history import load_history, save_history
 from security_center.apps import collect_apps
@@ -128,14 +129,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, Path(__file__).with_name("app.js").read_bytes(), "text/javascript; charset=utf-8")
         if self.path == "/style.css":
             return self.reply(200, Path(__file__).with_name("style.css").read_bytes(), "text/css; charset=utf-8")
-        if self.path in ('/api/health', '/api/history', '/api/incidents', '/api/apps', '/api/storage', '/api/export'):
+        if self.path in ('/api/health', '/api/history', '/api/incidents', '/api/apps', '/api/storage', '/api/security', '/api/export'):
             with LOCK:
                 payload = {'/api/health': lambda: CACHE,
                            '/api/history': lambda: sorted([r for r in ARCHIVE if not HISTORY or r['sampled_at'] < HISTORY[0]['sampled_at']] + list(HISTORY), key=lambda r:r['sampled_at']),
                            '/api/incidents': lambda: INCIDENTS,
                            '/api/apps': lambda: APPS,
                            '/api/storage': lambda: STORAGE,
-                           '/api/export': lambda: {'schema_version': 1, 'exported_at': time.time(), 'health': CACHE, 'history': list(HISTORY), 'incidents': INCIDENTS, 'apps': APPS, 'storage': {k:v for k,v in STORAGE.items() if k != 'visible_files'}}}[self.path]()
+                           '/api/security': lambda: check_runtime(HISTORY_PATH.parent),
+                           '/api/export': lambda: {'schema_version': 1, 'exported_at': time.time(), 'health': CACHE, 'history': list(HISTORY), 'incidents': INCIDENTS, 'security': check_runtime(HISTORY_PATH.parent), 'apps': APPS, 'storage': {k:v for k,v in STORAGE.items() if k != 'visible_files'}}}[self.path]()
                 data = json.dumps(payload, allow_nan=False).encode()
             return self.reply(200, data)
         return self.reply(404, b'{"error":"Not found"}')

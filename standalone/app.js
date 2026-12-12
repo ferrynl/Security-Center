@@ -71,8 +71,16 @@ const incidentGuide={
  build_activity:["Build activity","A build-related log pattern was detected; not necessarily an incident.","Check concurrent builds if resource usage is elevated."]
 };
 let incidentData={};
+const incidentTime=value=>{
+ if(!value)return "Unknown";
+ const d=new Date(value);if(!Number.isFinite(d.getTime()))return "Unknown";
+ const minutes=Math.floor((Date.now()-d.getTime())/60000);
+ const age=minutes<0?"Future timestamp":minutes<1?"Just now":minutes<60?minutes+" min ago":minutes<1440?Math.floor(minutes/60)+" h ago":Math.floor(minutes/1440)+" d ago";
+ return d.toLocaleString()+" ("+age+")";
+};
 function renderIncidents(){
  const sourceFilter=el("incident-source").value, severityFilter=el("incident-severity").value;
+ const openCards=new Set([...el("incidents").querySelectorAll("details[open]")].map(d=>d.dataset.key));
  const nodes=[];
  const make=(tag,content,cls)=>{const n=document.createElement(tag);n.textContent=content;if(cls)n.className=cls;return n;};
  for(const [source,data] of Object.entries(incidentData)){
@@ -87,8 +95,9 @@ function renderIncidents(){
    for(const g of visible){
      const guide=incidentGuide[g.category]??["Classified event","Cause unknown.","Inspect the original local log."];
      const card=document.createElement("details");card.className="incident-card "+(["critical","warning","info"].includes(g.severity)?g.severity:"info");
+     card.dataset.key=source+":"+g.category;card.open=openCards.has(card.dataset.key);
      const summary=make("summary",g.severity.toUpperCase()+" · "+guide[0]+" · "+g.count+" occurrences");
-     card.append(summary,make("p", "First: "+(g.first_seen??"Unknown")+" | Last: "+(g.last_seen??"Unknown")+(g.undated?" | Undated: "+g.undated:"")),make("p",guide[1]),make("p","Recommended checks: "+guide[2]),make("small","Observed in logs; current fault and recovery status unverified."));
+     card.append(summary,make("p", "First: "+incidentTime(g.first_seen)+" | Last: "+incidentTime(g.last_seen)+(g.undated?" | Undated: "+g.undated:"")),make("p",guide[1]),make("p","Recommended checks: "+guide[2]),make("small","Observed in logs; current fault and recovery status unverified."));
      box.append(card);
    }
    if(data.report.input_truncated||data.status==="partial")box.append(make("p","Partial log coverage; counts may be incomplete."));
@@ -196,3 +205,30 @@ el("history").addEventListener("pointermove",e=>{if(!lastHistory?.length)return;
 el("history").addEventListener("pointerleave",()=>{el("chart-hover").textContent="";});
 
 window.addEventListener("resize",()=>{if(lastHistory)drawHistory(lastHistory);});
+
+const securityLabels={
+ non_root:["Non-root process","The app should run without root privileges."],
+ effective_capabilities:["Linux capabilities","The running process should have no effective Linux capabilities."],
+ no_new_privileges:["Privilege escalation protection","NoNewPrivs prevents gaining new privileges through exec."],
+ private_data_directory:["Private diagnostics directory","The directory must be owned by this app and inaccessible to other users."],
+ installed_image_cves:["Installed image vulnerabilities","Not connected to a verified installed-image scan."],
+ other_app_security_checks:["Other applications’ internal checks","Not collected by Pro yet."]
+};
+async function securityChecks(){
+ try{
+  const response=await fetch("api/security",{cache:"no-store"});
+  if(!response.ok)throw Error();
+  const data=await response.json();
+  const rows=(data.checks??[]).map(check=>{
+    const row=document.createElement("div");row.className="security-row";
+    const title=document.createElement("strong"), badge=document.createElement("span"), detail=document.createElement("p");
+    const status=["ok","warning","unknown"].includes(check.status)?check.status:"unknown";
+    const label=securityLabels[check.key]??["Unknown check","No explanation available."];
+    title.textContent=label[0];badge.textContent={ok:"PASS",warning:"ATTENTION",unknown:"NOT VERIFIED"}[status];badge.className="security-badge "+status;
+    detail.textContent=label[1];row.append(title,badge,detail);return row;
+  });
+  el("security-checks").replaceChildren(...rows);
+ }catch{el("security-checks").textContent="Security check results unavailable.";}
+ finally{setTimeout(securityChecks,60000);}
+}
+securityChecks();
