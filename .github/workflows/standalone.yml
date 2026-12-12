@@ -37,7 +37,7 @@ jobs:
         with:
           persist-credentials: false
       - run: node --check standalone/app.js
-      - run: docker build --pull -f standalone/Dockerfile -t security-center-pro:test .
+      - run: docker build --pull --build-arg SC_BUILD_SHA=$GITHUB_SHA -f standalone/Dockerfile -t security-center-pro:test .
       - name: Verify native runtime and ingress boundary
         run: |
           set -euo pipefail
@@ -65,18 +65,20 @@ jobs:
           else:
               raise AssertionError("No second CPU sample")
           assert "memory" in data
+          assert data['build']['version'] == '0.2.0-beta.1'
+          assert len(data['build']['sha']) == 40
           assert data.get("history_storage") == "ok", data
           with urllib.request.urlopen("http://172.30.32.3:8099/api/history",timeout=2) as r:
               history=json.load(r)
           assert history and history[0]["sampled_at"] > 0
           assert 0 <= data["cpu"]["utilization_percent"] <= 100
-          for path in ("/", "/app.js", "/style.css", "/api/history", "/api/incidents", "/api/apps", "/api/storage", "/api/export"):
+          for path in ("/", "/app.js", "/style.css", "/api/history", "/api/incidents", "/api/apps", "/api/storage", "/api/security", "/api/export"):
               with urllib.request.urlopen("http://172.30.32.3:8099"+path,timeout=2) as r:
                   assert r.status == 200 and r.read()
           PY
           docker run --rm -i --network sc-test --ip 172.30.32.4 --entrypoint python security-center-pro:test - <<'PY'
           import urllib.request, urllib.error
-          for path in ("/", "/api/health", "/api/history", "/api/incidents", "/api/apps", "/api/storage", "/api/export"):
+          for path in ("/", "/api/health", "/api/history", "/api/incidents", "/api/apps", "/api/storage", "/api/security", "/api/export"):
               try:
                   urllib.request.urlopen("http://172.30.32.3:8099"+path,timeout=2)
               except urllib.error.HTTPError as error:

@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 ROOT=Path(__file__).resolve().parents[1]/"standalone"
 NOW=datetime.now(timezone.utc).timestamp()
 FIXTURES={
-"health":{"sampled_at":NOW,"history_storage":"ok","cpu":{"utilization_percent":20,"cores":{"cpu0":20}},"memory":{"ram":{"used_percent":30},"swap":{"used_percent":10}}},
+"health":{"build":{"version":"0.2.0-beta.1","sha":"a"*40},"sampled_at":NOW,"history_storage":"ok","cpu":{"utilization_percent":20,"cores":{"cpu0":20}},"memory":{"ram":{"used_percent":30},"swap":{"used_percent":10}}},
 "history":[{"sampled_at":NOW-60*i,"cpu":20+i%15,"ram":30,"swap":10} for i in range(263,0,-1)],
 "incidents":{k:{"status":"ok","report":{"lines_scanned":199,"events":[],"groups":[{"category":"storage_error","severity":"critical","count":12,"first_seen":"2026-12-11T09:26:46+01:00","last_seen":"2026-12-11T09:27:43+01:00","undated":0}] if k=="host" else []}} for k in ("core","host","supervisor")},
 "apps":{"status":"collecting_stats","tunnel":"app_started","apps":[{"slug":"cloudflare_tunnel","state":"started","cpu_percent":1,"memory_bytes":100}]},
@@ -42,6 +42,9 @@ with sync_playwright() as p:
             if width==360:
                 assert page.locator("#menu-toggle").get_attribute("aria-expanded")=="false"
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert "BETA 1" in page.locator("#build-version").inner_text()
+        go("performance")
+        assert page.locator("#performance-detail").get_by_text("20.0%",exact=True).count()==2
         go("security")
         page.get_by_text("Non-root process",exact=True).wait_for()
         for status in ("PASS","ATTENTION","NOT VERIFIED"):

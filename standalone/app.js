@@ -11,6 +11,8 @@ async function refresh() {
     const response = await fetch("api/health", {cache:"no-store"});
     if (!response.ok) throw new Error("Request failed");
     const d = await response.json();
+    el("build-version").textContent="PRO · "+(d.build?.version??"Build unknown").replace("-beta."," BETA ");
+    el("build-version").title=d.build?.sha??"Unknown commit";
     metric("cpu", d.cpu?.utilization_percent);
     metric("ram", d.memory?.ram?.used_percent);
     metric("swap", d.memory?.swap?.used_percent);
@@ -23,9 +25,10 @@ async function refresh() {
     const warning=el("storage-warning");warning.hidden=d.history_storage==="ok";warning.textContent=d.history_storage==="unavailable"?"History cannot be saved. Live monitoring remains available.":"Checking persistent history storage.";
     const gib=v=>typeof v==="number"?(v/1073741824).toFixed(2)+" GiB":"Unavailable";
     for(const key of ["ram","swap"]){const m=d.memory?.[key];el(key+"-detail").textContent=m&&typeof m.total_bytes==="number"&&typeof m.available_bytes==="number"?gib(m.total_bytes-m.available_bytes)+" / "+gib(m.total_bytes):"Capacity unavailable";}
-    el("performance-detail").textContent="CPU pressure (5m): "+fmt(d.cpu?.pressure_percent?.some?.avg300)+" · Memory pressure (5m): "+fmt(d.memory?.pressure_percent?.memory?.some?.avg300)+" · I/O pressure (5m): "+fmt(d.memory?.pressure_percent?.io?.some?.avg300);
+    const performanceRows=[["CPU utilization",fmt(d.cpu?.utilization_percent)],["RAM usage",fmt(d.memory?.ram?.used_percent)],["Swap usage",fmt(d.memory?.swap?.used_percent)],["CPU pressure (5m)",fmt(d.cpu?.pressure_percent?.some?.avg300)],["Memory pressure (5m)",fmt(d.memory?.pressure_percent?.memory?.some?.avg300)],["I/O pressure (5m)",fmt(d.memory?.pressure_percent?.io?.some?.avg300)],...Object.entries(d.cpu?.cores??{}).map(([k,v])=>[k.toUpperCase(),fmt(v)])];
+    el("performance-detail").replaceChildren(...performanceRows.map(([name,value])=>{const row=document.createElement("article");row.className="metric";const title=document.createElement("h3"),number=document.createElement("strong");title.textContent=name;number.textContent=value;row.append(title,number);return row;}));
   } catch { el("status").textContent = "Diagnostics unavailable; previous values may be stale."; }
-  finally { setTimeout(refresh, 15000); }
+  finally { setTimeout(refresh, 5000); }
 }
 refresh();
 

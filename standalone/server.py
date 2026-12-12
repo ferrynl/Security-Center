@@ -29,19 +29,22 @@ INCIDENTS = {}
 APPS = {}
 STORAGE = {}
 LOG_INTERVAL = 300
+BUILD = {"version": os.environ.get("SC_VERSION", "0.2.0-beta.1"), "sha": os.environ.get("SC_BUILD_SHA", "unknown")}
 PAGE = Path(__file__).with_name("index.html").read_bytes()
 
 
 def collect():
     global ARCHIVE
-    previous = None
+    _, previous = cpu_snapshot(None)
+    time.sleep(1)
+    first = True
     while True:
         cpu, previous = cpu_snapshot(previous)
         snapshot = {"cpu": cpu, "memory": memory_snapshot(), "sampled_at": time.time()}
         persist = None
         with LOCK:
             CACHE.update(snapshot)
-            if not HISTORY or snapshot['sampled_at'] - HISTORY[-1]['sampled_at'] >= 60:
+            if first or not HISTORY or snapshot['sampled_at'] - HISTORY[-1]['sampled_at'] >= 60:
                 HISTORY.append({'sampled_at': snapshot['sampled_at'],
                                 'cpu': cpu['utilization_percent'],
                                 'ram': snapshot['memory']['ram']['used_percent'],
@@ -51,6 +54,7 @@ def collect():
                                 'memory_pressure': (snapshot['memory']['pressure_percent'].get('memory') or {}).get('some',{}).get('avg300'),
                                 'io_pressure': (snapshot['memory']['pressure_percent'].get('io') or {}).get('some',{}).get('avg300')})
                 persist = list(HISTORY)
+                first = False
         if persist is not None:
             updated = merge_archive(ARCHIVE, persist)
             if updated != ARCHIVE and save_history(ARCHIVE_PATH, updated):
@@ -59,7 +63,7 @@ def collect():
             saved = save_history(HISTORY_PATH, persist)
             with LOCK:
                 CACHE['history_storage'] = 'ok' if saved else 'unavailable'
-        time.sleep(10)
+        time.sleep(5)
 
 
 def collect_logs():
@@ -131,13 +135,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, Path(__file__).with_name("style.css").read_bytes(), "text/css; charset=utf-8")
         if self.path in ('/api/health', '/api/history', '/api/incidents', '/api/apps', '/api/storage', '/api/security', '/api/export'):
             with LOCK:
-                payload = {'/api/health': lambda: CACHE,
+                payload = {'/api/health': lambda: {**CACHE, 'build': BUILD},
                            '/api/history': lambda: sorted([r for r in ARCHIVE if not HISTORY or r['sampled_at'] < HISTORY[0]['sampled_at']] + list(HISTORY), key=lambda r:r['sampled_at']),
                            '/api/incidents': lambda: INCIDENTS,
                            '/api/apps': lambda: APPS,
                            '/api/storage': lambda: STORAGE,
                            '/api/security': lambda: check_runtime(HISTORY_PATH.parent),
-                           '/api/export': lambda: {'schema_version': 1, 'exported_at': time.time(), 'health': CACHE, 'history': list(HISTORY), 'incidents': INCIDENTS, 'security': check_runtime(HISTORY_PATH.parent), 'apps': APPS, 'storage': {k:v for k,v in STORAGE.items() if k != 'visible_files'}}}[self.path]()
+                           '/api/export': lambda: {'schema_version': 2, 'build': BUILD, 'exported_at': time.time(), 'health': CACHE, 'history': list(HISTORY), 'incidents': INCIDENTS, 'security': check_runtime(HISTORY_PATH.parent), 'apps': APPS, 'storage': {k:v for k,v in STORAGE.items() if k != 'visible_files'}}}[self.path]()
                 data = json.dumps(payload, allow_nan=False).encode()
             return self.reply(200, data)
         return self.reply(404, b'{"error":"Not found"}')
