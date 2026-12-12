@@ -1,9 +1,20 @@
-# Security Center Pro
+undefined
+## Beta 3 evidence
 
-Development add-on. Build from repository root with `docker build -f standalone/Dockerfile .`. Admin-only Home Assistant ingress. Supervisor manager role is requested; it is broader than read-only, although the implementation only issues GET requests. Verify actual permissions and non-root storage access on Home Assistant before publishing.
+The Security page shows Pro runtime checks, the published Trivy evidence for the
+running Pro build and up to 30 days of hourly security observations. The matching
+fields are the embedded build SHA, version and native architecture. The published
+image digest identifies the scanned registry image. This is build matching, not
+attestation of the installed container filesystem. The scan expires after 30 days.
+No Docker socket or local scanner is used.
 
-Resource history is capped at 1440 samples and saved atomically to /data/security-center/history.json when writable. Logs are categorized in memory. App statistics are bounded to 32 entries and collected every two minutes. Cloudflare status indicates the detected add-on process state only, not public tunnel reachability. Export includes app slugs and should be reviewed before sharing. No raw log payloads or access tokens are returned. No telemetry or remote shell.
+For a supported installed app, download its Security Center export as an
+administrator and select that app in Pro before importing it. Pro retains only
+allowlisted local check IDs, statuses, the report date and app version. A report
+with no local checks shows that limitation. Remove the report from the same
+form at any time. App reports expire after seven days or a version change.
+Imported reports never provide image provenance. Other installed image scans
+are shown as unverified when a trusted installed digest is unavailable.
 
-The release workflow stages exact scanned native images for HAOS testing. See HAOS_ACCEPTANCE.md. The store manifest must only be distributed after real HAOS validation and stable image publication.
-
-Startup initializes only the private data subdirectory as root, then permanently drops to UID/GID 10001 before starting the HTTP server. The parent mount is not recursively changed. HAOS bind-mount acceptance remains required.
+Diagnostics export schema 3 adds installed app versions and bounded storage
+aggregates, scan coverage and history. It omits filenames and raw logs.

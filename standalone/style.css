@@ -14,3 +14,13 @@ select{font:inherit;border:1px solid var(--line);border-radius:5px;padding:5px;c
 @media (max-width: 560px) {
   #performance-detail { grid-template-columns: minmax(0, 1fr); }
 }
+
+.security-section{margin-top:16px}
+.security-section details{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.security-section summary{cursor:pointer;font-weight:600}
+.security-section li{margin:6px 0;overflow-wrap:anywhere}
+.security-section ul{padding-inline-start:24px}
+#security-import{display:flex;align-items:end;gap:12px;flex-wrap:wrap}
+#security-import label{display:grid;gap:4px;min-width:0;max-width:100%}
+#security-file{max-width:100%}
+#security-remove{background:#46566b}

@@ -420,9 +420,139 @@ const securityLabels={
  effective_capabilities:["Linux capabilities","The running process should have no effective Linux capabilities."],
  no_new_privileges:["Privilege escalation protection","NoNewPrivs prevents gaining new privileges through exec. If ATTENTION appears, update Pro; do not disable Home Assistant protection mode or grant additional privileges. The check is local to this process."],
  private_data_directory:["Private diagnostics directory","The directory must be owned by this app and inaccessible to other users."],
- installed_image_cves:["Installed image vulnerabilities","Not connected to a verified installed-image scan."],
+ installed_image_cves:["Pro release vulnerabilities","Scan coverage for the matching Pro build is shown below."],
  other_app_security_checks:["Other applications’ internal checks","Not collected by Pro yet."]
 };
+const appEvidenceStates = {
+  reported: "Imported local checks",
+  no_checks_reported: "Export contains no local checks",
+  not_imported: "No report imported",
+  version_mismatch: "Report version differs from installed version",
+  stale: "Report expired",
+};
+const cveEvidenceStates = {
+  unavailable: "Scan evidence unavailable",
+  identity_mismatch: "Scan does not match this build",
+  identity_unavailable: "Build identity unavailable",
+  stale: "Scan evidence is older than 30 days",
+};
+
+function node(tag, value) {
+  const item = document.createElement(tag);
+  item.textContent = value;
+  return item;
+}
+
+function securityEvidence(data) {
+  const scan = data.cve ?? {};
+  const view = el("security-cves");
+  view.replaceChildren();
+  if (scan.status === "matched_build") {
+    view.append(node("strong", scan.total + " findings · " + scan.fixable + " with fixes reported"),
+      node("p", scan.version + " · " + scan.architecture + " · " + new Date(scan.scanned_at * 1000).toLocaleString()),
+      node("p", "Published image digest: " + scan.digest),
+      node("p", "Matched to the running Pro build. Package coverage: " + scan.coverage.join(", ") + "."));
+    const list = document.createElement("details");
+    list.append(node("summary", scan.truncated ? "Show first " + scan.findings.length + " findings" : "Show findings"));
+    const rows = document.createElement("ul");
+    for (const item of scan.findings) {
+      rows.append(node("li", item.id + " · " + item.severity + " · " + item.package + " "
+        + item.installed + " · " + (item.fixed ? "Fix: " + item.fixed : "No fix reported")));
+    }
+    if (scan.findings.length) {
+      list.append(rows);
+      view.append(list);
+    }
+  } else {
+    view.append(node("p", cveEvidenceStates[scan.status] ?? "Waiting for release evidence"));
+  }
+
+  const appSelect = el("security-app");
+  const previous = appSelect.value;
+  const apps = data.apps ?? [];
+  const placeholder = node("option", apps.length ? "Select an app" : "No supported apps available");
+  placeholder.value = "";
+  appSelect.replaceChildren(placeholder);
+  for (const app of apps) {
+    const option = node("option", app.app + " · " + app.slug);
+    option.value = app.slug;
+    appSelect.append(option);
+  }
+  if (apps.some(app => app.slug === previous)) appSelect.value = previous;
+  const reports = el("security-apps");
+  reports.replaceChildren();
+  if (!apps.length) {
+    const message = data.inventory_status === "unavailable" ? "Supervisor app inventory unavailable" : "No supported apps detected";
+    reports.append(node("p", message));
+  }
+  for (const app of apps) {
+    const item = document.createElement("details");
+    item.append(node("summary", app.app + " · " + (app.version ?? "Version unavailable") + " · " + appEvidenceStates[app.status]),
+      node("p", "Installed image scan: unverified. Supervisor has no installed image digest."),
+      node("p", app.update_available === true ? "Update available: " + (app.version_latest ?? "version unavailable")
+        : app.update_available === false ? "No update reported" : "Update status unavailable"));
+    if (app.checked_at) item.append(node("p", "Administrator-imported report · "
+      + new Date(app.checked_at).toLocaleString()));
+    for (const check of app.checks) {
+      item.append(node("p", check.key + " · " + check.status + " · " + check.remediation));
+    }
+    reports.append(item);
+  }
+
+  const history = el("security-history");
+  const records = data.history ?? [];
+  history.replaceChildren();
+  if (data.history_storage === "unavailable") history.append(node("p", "Security history could not be saved"));
+  if (!records.length) history.append(node("p", "No stored observations yet"));
+  const rows = document.createElement("ul");
+  for (const row of records.slice(-24).reverse()) {
+    const findings = row.cve.total == null ? "scan unverified" : row.cve.total + " scan findings";
+    const local = Object.values(row.checks);
+    const attention = local.filter(status => status === "warning" || status === "error").length;
+    rows.append(node("li", new Date(row.sampled_at * 1000).toLocaleString() + " · "
+      + (row.build.version ?? "Unknown build") + " · " + attention + " local checks need attention"
+      + " · " + findings + " · " + (row.apps.reported ?? 0) + " app reports"));
+  }
+  if (records.length) history.append(rows);
+  if (records.length > 24) history.append(node("p", "Showing 24 newest observations. Download Diagnostics to see all " + records.length + "."));
+}
+
+async function changeAppReport(remove) {
+  const slug = el("security-app").value;
+  const status = el("security-import-status");
+  if (!slug) { status.textContent = "Select an installed app."; return; }
+  const file = el("security-file").files[0];
+  const body = {slug};
+  if (remove) body.remove = true;
+  else if (!file || file.size > 190 * 1024) {
+    status.textContent = "Choose a security report smaller than 190 KiB.";
+    return;
+  } else {
+    try { body.report = JSON.parse(await file.text()); }
+    catch { status.textContent = "The selected file is not valid JSON."; return; }
+  }
+  try {
+    const response = await fetch("api/security/reports", {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "X-Security-Center-Import": "1"},
+      body: JSON.stringify(body),
+    });
+    const data = await response.json();
+    if (!response.ok) { status.textContent = data.error ?? "Could not save report."; return; }
+    status.textContent = remove ? "Report removed." : "Report imported.";
+    el("security-file").value = "";
+    await securityChecks();
+  } catch {
+    status.textContent = "Could not save report.";
+  }
+}
+
+el("security-import").addEventListener("submit", event => {
+  event.preventDefault();
+  changeAppReport(false);
+});
+el("security-remove").addEventListener("click", () => changeAppReport(true));
+
 let securityTimer, securityBusy=false;
 async function securityChecks(){
  if(securityBusy)return;
@@ -441,6 +571,7 @@ async function securityChecks(){
     detail.textContent=label[1];row.append(title,badge,detail);return row;
   });
   el("security-checks").replaceChildren(...rows);
+  securityEvidence(data);
   const counts={ok:0,warning:0,unknown:0};for(const check of data.checks??[])counts[Object.hasOwn(counts,check.status)?check.status:"unknown"]++;
   el("security-run-status").textContent="Checked "+new Date().toLocaleString()+" · "+counts.ok+" passed · "+counts.warning+" attention · "+counts.unknown+" not verified";
  }catch{el("security-checks").textContent="Security check results unavailable.";el("security-run-status").textContent="Check failed; retry or inspect app logs.";}

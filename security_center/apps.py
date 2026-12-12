@@ -66,7 +66,11 @@ def collect_apps(token, reader=get_data, progress=None, cache=None, budget=25):
         sample = previous.get("sample",{})
         if time.time()-sample.get("sampled_at",0)>900:
             sample = {}
-        rows.append({"slug":slug,"name":name,"state":state,
+        versions = {key: app[key] if isinstance(app.get(key), str) and re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._+-]{0,127}", app[key]) else None
+                    for key in ("version", "version_latest")}
+        update_available = app.get("update_available")
+        rows.append({"slug":slug,"name":name,"state":state,**versions,
+                     "update_available":update_available if type(update_available) is bool else None,
                      "cpu_percent":sample.get("cpu_percent"),"memory_bytes":sample.get("memory_bytes"),
                      "memory_percent":sample.get("memory_percent"),"sampled_at":sample.get("sampled_at"),
                      "measurement_status":"cached" if sample else ("pending" if state=="started" else "not_running")})

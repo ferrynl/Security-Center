@@ -9,6 +9,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from security_center import cpu_snapshot, memory_snapshot
 from security_center.runtime_checks import check_runtime
+from security_center.evidence import collect_pro
+from security_center.pro_reports import MAX_BYTES as REPORT_BYTES, app_coverage, normalize, read_reports, write_reports
+from security_center.pro_export import export_diagnostics
+from security_center import security_history
 from security_center.supervisor import fetch_incidents
 from security_center.history import CORE_LIMIT, HARDWARE_LIMITS, load_history, save_history
 from security_center.apps import collect_apps
@@ -29,8 +33,44 @@ INCIDENTS = {}
 APPS = {}
 STORAGE = {}
 LOG_INTERVAL = 300
-BUILD = {"version": os.environ.get("SC_VERSION", "0.2.0-beta.2"), "sha": os.environ.get("SC_BUILD_SHA", "unknown")}
+BUILD = {"version": os.environ.get("SC_VERSION", "0.2.0-beta.3"), "sha": os.environ.get("SC_BUILD_SHA", "unknown")}
 PAGE = Path(__file__).with_name("index.html").read_bytes()
+SECURITY_PATH = HISTORY_PATH.with_name("security-history.json")
+REPORT_PATH = HISTORY_PATH.with_name("app-security-reports.json")
+SECURITY_ROWS = security_history.load(SECURITY_PATH)
+REPORTS = read_reports(REPORT_PATH)
+SECURITY_STORAGE = "collecting"
+CVE = {"status": "unavailable"}
+
+
+def security_report():
+    """Called under LOCK; returned observations contain only scoped fields."""
+    runtime = check_runtime(HISTORY_PATH.parent)
+    security_checks = [row for row in runtime["checks"] if row["key"] in security_history.LOCAL_KEYS]
+    apps = app_coverage(APPS.get("apps", []), REPORTS)
+    cve_status = "unknown"
+    if CVE["status"] == "matched_build":
+        cve_status = "warning" if CVE["total"] else "ok"
+    security_checks.append({"key": "installed_image_cves", "status": cve_status})
+    return {"build": BUILD, "sampled_at": time.time(), "checks": security_checks,
+            "scope": "Pro runtime, Pro release scan and administrator-imported checks",
+            "inventory_status": "available" if APPS.get("status") not in (None, "unavailable") else "unavailable",
+            "cve": CVE, "apps": apps, "history": SECURITY_ROWS, "history_storage": SECURITY_STORAGE}
+
+
+def collect_security():
+    global CVE, SECURITY_ROWS, SECURITY_STORAGE
+    next_scan = 0
+    while True:
+        evidence = None
+        if time.monotonic() >= next_scan:
+            evidence = collect_pro(BUILD)
+            next_scan = time.monotonic() + (900 if evidence["status"] == "matched_build" else 60)
+        with LOCK:
+            if evidence is not None:
+                CVE = evidence
+            SECURITY_ROWS, SECURITY_STORAGE = security_history.record(SECURITY_PATH, SECURITY_ROWS, security_report())
+        time.sleep(60)
 
 
 def collect():
@@ -130,6 +170,62 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_POST(self):
+        if ipaddress.ip_address(self.client_address[0]) != INGRESS:
+            return self.reply(403, b'{"error":"Ingress required"}')
+        if self.path != "/api/security/reports":
+            return self.reply(404, b'{"error":"Not found"}')
+        if (self.headers.get("X-Security-Center-Import") != "1"
+                or self.headers.get_content_type() != "application/json"):
+            return self.reply(415, b'{"error":"Security Center JSON request required"}')
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            size = 0
+        if not 0 < size <= REPORT_BYTES:
+            return self.reply(413, b'{"error":"Report is too large or empty"}')
+        deadline = time.monotonic() + 8
+        data = bytearray()
+        try:
+            while len(data) < size and time.monotonic() < deadline:
+                chunk = self.rfile.read1(min(8192, size - len(data)))
+                if not chunk:
+                    break
+                data.extend(chunk)
+            if len(data) != size:
+                raise ValueError()
+            request = json.loads(data)
+            if not isinstance(request, dict) or not isinstance(request.get("slug"), str):
+                raise ValueError()
+        except (OSError, ValueError, RecursionError):
+            return self.reply(400, b'{"error":"Invalid report request"}')
+        with LOCK:
+            return_status, response = self.change_report(request)
+        return self.reply(return_status, json.dumps(response).encode())
+
+    def change_report(self, request):
+        global REPORTS, SECURITY_ROWS, SECURITY_STORAGE
+        slug = request["slug"]
+        next_reports = dict(REPORTS)
+        if request.get("remove") is True:
+            next_reports.pop(slug, None)
+        else:
+            app = next((row for row in APPS.get("apps", []) if row["slug"] == slug), None)
+            if not app:
+                return 409, {"error": "Select an installed app with a known version"}
+            try:
+                report = normalize(slug, request.get("report"))
+            except ValueError as exc:
+                return 400, {"error": str(exc)}
+            if report["version"] != app.get("version"):
+                return 409, {"error": "The report version does not match the installed app"}
+            next_reports[slug] = report
+        if not write_reports(REPORT_PATH, next_reports):
+            return 503, {"error": "Report storage unavailable"}
+        REPORTS = next_reports
+        SECURITY_ROWS, SECURITY_STORAGE = security_history.record(SECURITY_PATH, SECURITY_ROWS, security_report())
+        return 200, {"status": "saved"}
+
     def do_GET(self):
         if ipaddress.ip_address(self.client_address[0]) != INGRESS:
             return self.reply(403, b'{"error":"Ingress required"}')
@@ -146,8 +242,9 @@ class Handler(BaseHTTPRequestHandler):
                            '/api/incidents': lambda: INCIDENTS,
                            '/api/apps': lambda: APPS,
                            '/api/storage': lambda: STORAGE,
-                           '/api/security': lambda: check_runtime(HISTORY_PATH.parent),
-                           '/api/export': lambda: {'schema_version': 2, 'build': BUILD, 'exported_at': time.time(), 'health': CACHE, 'history': list(HISTORY), 'incidents': INCIDENTS, 'security': check_runtime(HISTORY_PATH.parent), 'apps': APPS, 'storage': {k:v for k,v in STORAGE.items() if k != 'visible_files'}}}[self.path]()
+                           '/api/security': security_report,
+                           '/api/export': lambda: export_diagnostics(build=BUILD, now=time.time(), health=CACHE,
+                                history=HISTORY, incidents=INCIDENTS, security=security_report(), apps=APPS, storage=STORAGE)}[self.path]()
                 data = json.dumps(payload, allow_nan=False).encode()
             return self.reply(200, data)
         return self.reply(404, b'{"error":"Not found"}')
@@ -158,4 +255,5 @@ if __name__ == "__main__":
     threading.Thread(target=collect_logs, daemon=True).start()
     threading.Thread(target=collect_app_stats, daemon=True).start()
     threading.Thread(target=collect_storage, daemon=True).start()
+    threading.Thread(target=collect_security, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8099), Handler).serve_forever()
