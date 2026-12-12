@@ -35,6 +35,8 @@ def normalize(slug, report, *, now=None):
     now = time.time() if now is None else now
     if not isinstance(report, dict) or not product(slug):
         raise ValueError("Unsupported app report")
+    if slug.endswith("aandelen_dashboard") and isinstance(report.get("shared_report"), dict):
+        report = report["shared_report"]
     if report.get("schema_version") != 1 or report.get("app") != product(slug):
         raise ValueError("Report does not belong to the selected app")
     version = report.get("app_version")

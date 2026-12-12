@@ -499,13 +499,20 @@ function securityEvidence(data) {
     reports.append(item);
   }
 
+  historyData = {records: data.history ?? [], storage: data.history_storage};
+  renderSecurityHistory();
+}
+
+let historyData = {records: []};
+function renderSecurityHistory() {
   const history = el("security-history");
-  const records = data.history ?? [];
+  const start = Date.now() / 1000 - Number(el("security-history-range").value);
+  const records = historyData.records.filter(row => row.sampled_at >= start);
   history.replaceChildren();
-  if (data.history_storage === "unavailable") history.append(node("p", "Security history could not be saved"));
-  if (!records.length) history.append(node("p", "No stored observations yet"));
+  if (historyData.storage === "unavailable") history.append(node("p", "Security history could not be saved"));
+  if (!records.length) history.append(node("p", "No observations in this time range"));
   const rows = document.createElement("ul");
-  for (const row of records.slice(-24).reverse()) {
+  for (const row of records.reverse()) {
     const findings = row.cve.total == null ? "scan unverified" : row.cve.total + " scan findings";
     const local = Object.values(row.checks);
     const attention = local.filter(status => status === "warning" || status === "error").length;
@@ -514,8 +521,8 @@ function securityEvidence(data) {
       + " · " + findings + " · " + (row.apps.reported ?? 0) + " app reports"));
   }
   if (records.length) history.append(rows);
-  if (records.length > 24) history.append(node("p", "Showing 24 newest observations. Download Diagnostics to see all " + records.length + "."));
 }
+el("security-history-range").addEventListener("change", renderSecurityHistory);
 
 async function changeAppReport(remove) {
   const slug = el("security-app").value;

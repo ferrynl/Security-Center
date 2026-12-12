@@ -24,3 +24,7 @@ select{font:inherit;border:1px solid var(--line);border-radius:5px;padding:5px;c
 #security-import label{display:grid;gap:4px;min-width:0;max-width:100%}
 #security-file{max-width:100%}
 #security-remove{background:#46566b}
+
+.security-section p{overflow-wrap:anywhere}
+#security-import select{width:100%;max-width:100%}
+#security-history ul{max-height:24rem;overflow:auto}
