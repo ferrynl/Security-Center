@@ -28,6 +28,8 @@ def storage_evidence(storage):
         "backups": storage.get("backups"),
         "daily_database": storage.get("daily_database"),
         "disk_health": storage.get("disk_health"),
+        "smart": storage.get("smart"),
+        "smart_history": storage.get("smart_history"),
         "hardware": storage.get("hardware"),
     }
 
