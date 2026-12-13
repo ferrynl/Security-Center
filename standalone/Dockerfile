@@ -1,5 +1,6 @@
 FROM python:3.13-alpine
 RUN apk upgrade --no-cache \
+    && apk add --no-cache smartmontools \
     && python -m pip uninstall -y pip setuptools wheel \
     && rm -rf /usr/local/lib/python3.13/ensurepip \
     && python -c "import importlib.util; assert importlib.util.find_spec('pip') is None"
