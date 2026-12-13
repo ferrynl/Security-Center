@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0-beta.5
+- Responsive storage and backup tables, adaptive units and explicit missing values.
+- Report whole backup sizes without implying per-app size or verified restore.
+- Distinguish Supervisor lifetime estimate from unavailable full SMART telemetry; no additional host permissions.
+- Add regression coverage for mobile tables, backup evidence and invalid disk telemetry.
+
 ## 0.2.0-beta.4
 - Read explicit backup membership per installed app with bounded Supervisor requests. Restore remains unverified.
 - Include allowlisted disk device, sector and configuration context in grouped incidents without raw log disclosure.
