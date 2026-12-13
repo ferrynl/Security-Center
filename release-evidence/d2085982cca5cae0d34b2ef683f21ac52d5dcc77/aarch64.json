@@ -1,0 +1,1 @@
+{"schema_version":1,"sha":"d2085982cca5cae0d34b2ef683f21ac52d5dcc77","version":"0.2.0-beta.5","architecture":"aarch64","image":"ghcr.io/ferrynl/security-center-pro-aarch64","digest":"sha256:0864152b3f5993817ff6608af015e4ee04cc4016711d14bb7cc4782a1a86d4cb","scanned_at":1797183071,"coverage":["os-pkgs"],"total":0,"fixable":0,"severity":{},"findings":[]}
