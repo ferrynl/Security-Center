@@ -109,8 +109,8 @@ def backup_coverage(token, apps, reader=get_data):
     import re
     import time
     data = reader("/backups", token)
-    rows = {a["slug"]: {"slug": a["slug"], "last_backup": None, "restore_verified": False}
-            for a in apps[:128] if isinstance(a.get("slug"), str) and SLUG.fullmatch(a["slug"])}
+    rows = {a["slug"]: {"slug": a["slug"], "last_backup": None, "backup_size_mb": None, "restore_verified": False, "status": "not_verified"}
+            for a in apps[:128] if isinstance(a, dict) and isinstance(a.get("slug"), str) and SLUG.fullmatch(a["slug"])}
     result = {"status": "unavailable", "apps": list(rows.values()), "inspected": 0,
               "scope": "Explicit membership in up to 12 recent backups; restore not tested"}
     if not isinstance(data, dict) or not isinstance(data.get("backups"), list):
@@ -142,6 +142,9 @@ def backup_coverage(token, apps, reader=get_data):
             key = member.get("slug") if isinstance(member, dict) else member
             if isinstance(key, str) and key in rows and rows[key]["last_backup"] is None:
                 rows[key]["last_backup"] = stamp.isoformat()
+                size = detail.get("size")
+                if type(size) in (int, float) and math.isfinite(size) and size > 0:
+                    rows[key]["backup_size_mb"] = size
     result["status"] = "partial" if result["inspected"] else "unavailable"
     for row in rows.values():
         row["status"] = "membership_reported" if row["last_backup"] else "not_verified"
