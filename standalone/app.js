@@ -661,3 +661,14 @@ async function securityChecks(){
 }
 el("security-run").addEventListener("click",securityChecks);
 securityChecks();
+
+for(const action of ["prepare","remove"]){
+  el("migration-"+action).addEventListener("click",async()=>{
+    if(!window.confirm(action==="prepare"?"Share supported history locally?":"Remove only the local handoff?"))return;
+    try{
+      const response=await fetch("api/migration/"+action,{method:"POST",headers:{"X-Security-Center-Migration":"1"}});
+      if(!response.ok)throw Error();
+      el("migration-status").textContent=action==="prepare"?"Local snapshot prepared.":"Local snapshot removed.";
+    }catch{el("migration-status").textContent="Local handoff unavailable. Check shared directory permissions.";}
+  });
+}
