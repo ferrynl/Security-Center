@@ -1,6 +1,21 @@
 """Prepare only the private history directory, then permanently drop privileges."""
 import os
 import ctypes
+import json
+
+def smart_enabled():
+    if os.environ.get('SC_SMART_ENABLED') == '1':
+        return True
+    try:
+        with open('/data/options.json', 'rb') as stream:
+            raw = stream.read(16385)
+        if len(raw) > 16384:
+            return False
+        options = json.loads(raw)
+        return isinstance(options, dict) and options.get('smart_enabled') is True
+    except (OSError, ValueError, RecursionError):
+        return False
+
 
 UID = GID = 10001
 if os.getuid() == 0:
@@ -22,7 +37,7 @@ if os.getuid() == 0:
     except OSError:
         print("Private history directory initialization failed", flush=True)
     # Optional collector writes to a root-owned tmpfs path, never app-writable data.
-    if os.environ.get("SC_SMART_ENABLED") == "1":
+    if smart_enabled():
         import subprocess
         subprocess.Popen(["/usr/local/bin/python", "-m", "security_center.smart_worker"],
                          env={"PATH": "/usr/sbin:/usr/bin:/bin", "PYTHONPATH": "/app",
