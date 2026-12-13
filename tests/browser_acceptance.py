@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 ROOT=Path(__file__).resolve().parents[1]/"standalone"
 NOW=datetime.now(timezone.utc).timestamp()
 FIXTURES={
-"health":{"build":{"version":"0.2.0-beta.4","sha":"a"*40},"hardware":{"cpu_model":"Test CPU","architecture":"x86_64","average_mhz":2900,"cpu_temperature_c":50},"sampled_at":NOW,"history_storage":"ok","cpu":{"utilization_percent":20,"cores":{"cpu0":20}},"memory":{"ram":{"used_percent":30},"swap":{"used_percent":10}}},
+"health":{"build":{"version":"0.2.0-beta.5","sha":"a"*40},"hardware":{"cpu_model":"Test CPU","architecture":"x86_64","average_mhz":2900,"cpu_temperature_c":50},"sampled_at":NOW,"history_storage":"ok","cpu":{"utilization_percent":20,"cores":{"cpu0":20}},"memory":{"ram":{"used_percent":30},"swap":{"used_percent":10}}},
 "history":[{"sampled_at":NOW-25*3600,"cpu":12,"hourly":True}] + [
     {"sampled_at":NOW-60*i,"cpu":20+i%15,"ram":30,"swap":10,"cpu_pressure":1.4,
      "cores":{"cpu0":20,"cpu33":25}, "average_mhz":2800+i,"cpu_temperature_c":50}
@@ -22,16 +22,27 @@ FIXTURES={
 
 FIXTURES["security"].update({
     "inventory_status": "available",
-    "cve": {"status": "matched_build", "version": "0.2.0-beta.4", "architecture": "amd64",
+    "cve": {"status": "matched_build", "version": "0.2.0-beta.5", "architecture": "amd64",
             "scanned_at": NOW, "digest": "sha256:" + "b" * 64, "total": 1, "fixable": 1,
             "coverage": ["os-pkgs"], "findings": [{"id": "CVE-fixture", "severity": "HIGH",
             "package": "example", "installed": "1", "fixed": "2"}]},
     "apps": [{"app": "Christmas Control Center", "slug": "local_twinkly_kerst", "version": "2.0.3",
               "status": "not_imported", "checks": []}],
-    "history": [{"sampled_at": NOW, "build": {"version": "0.2.0-beta.4"}, "cve": {"total": 1},
+    "history": [{"sampled_at": NOW, "build": {"version": "0.2.0-beta.5"}, "cve": {"total": 1},
                  "checks": {"non_root": "ok"}, "apps": {"reported": 0}}],
 })
 FIXTURES["security/reports"] = {"status": "saved"}
+FIXTURES["storage"]["attribution"]["apps"] = [
+    {"slug":"12345678_small_app","reported_bytes":1024,"data_bytes":1024,"config_bytes":None},
+    {"slug":"23e0b5b5_ha_bandwidth","reported_bytes":6*1024**3,"data_bytes":6*1024**3,"config_bytes":0},
+]
+FIXTURES["storage"]["visible_files"] = {"status":"ok","bytes":1024,"database_candidate_bytes":0,
+    "archive_candidate_bytes":0,"largest":[{"path":"history.json","bytes":1024}]}
+FIXTURES["storage"]["daily_database"] = {"delta_bytes":0,"rows":[{"day":"2026-12-12","database_bytes":0}]}
+FIXTURES["storage"]["backups"]["coverage"] = {"apps":[
+    {"slug":"23e0b5b5_ha_bandwidth","last_backup":"2026-12-12T10:00:00+01:00",
+     "backup_size_mb":123.5,"restore_verified":False}]}
+
 
 def route_request(route):
     path=route.request.url.split("http://sc.test/",1)[-1]
@@ -59,7 +70,7 @@ with sync_playwright() as p:
             if width==360:
                 assert page.locator("#menu-toggle").get_attribute("aria-expanded")=="false"
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        assert "BETA 4" in page.locator("#build-version").inner_text()
+        assert "BETA 5" in page.locator("#build-version").inner_text()
         go("performance")
         page.locator('[data-metric="cpu33"] .performance-chart-note').get_by_text("263 samples").wait_for()
         assert page.locator("#performance-detail").get_by_text("20.0%",exact=True).count()==2
@@ -110,6 +121,19 @@ with sync_playwright() as p:
         go("storage")
         page.get_by_text("14136.0 MB",exact=False).wait_for()
         assert page.locator("#backup-growth").inner_text()=="-77.2%"
+        table=page.locator("#app-storage table")
+        assert table.locator("thead th").all_text_contents()==["App","Total*","Data","Config"]
+        rows=table.locator("tbody tr")
+        assert rows.count()==2
+        assert rows.nth(0).locator("td").all_text_contents()==["ha bandwidth","6.00 GiB","6.00 GiB","0 B"]
+        assert rows.nth(1).locator("td").all_text_contents()==["small app","1.00 KiB","1.00 KiB","—"]
+        assert rows.nth(1).locator("td").last.get_attribute("title")=="Not measured"
+        assert page.locator("#visible-files table").get_by_text("1.00 KiB",exact=True).is_visible()
+        assert page.locator("#daily-storage table").get_by_text("0 B",exact=True).is_visible()
+        assert page.locator("#backup-coverage table").get_by_text("123.5 MB",exact=True).is_visible()
+        assert page.locator("#backup-coverage table").get_by_text("Not verified",exact=True).is_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
         assert page.locator("#backup-chart").evaluate("""c=>{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;for(let i=0;i<d.length;i+=4)if(d[i]===180&&d[i+1]===83&&d[i+2]===9)return true;return false;}""")
         assert page.locator("#backup-chart").evaluate("c=>c.getContext('2d').font").startswith("18px")
         go("overview")
