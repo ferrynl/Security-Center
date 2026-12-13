@@ -1,6 +1,7 @@
 """Standalone diagnostics UI. Only the Supervisor ingress proxy may connect."""
 import ipaddress
 import json
+import logging
 import os
 from collections import deque
 import threading
@@ -183,6 +184,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, b'{"error":"Ingress required"}')
         if self.path in ("/api/migration/prepare","/api/migration/remove"):
             if self.headers.get("X-Security-Center-Migration")!="1" or self.headers.get("Transfer-Encoding") or self.headers.get("Content-Length","0")!="0":
+                logging.warning("Migration request rejected: invalid header or HTTP body framing")
                 return self.reply(400,b'{"error":"Invalid migration request"}')
             try:
                 if self.path.endswith("/prepare"):
@@ -193,7 +195,8 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     result=migration_handoff.remove()
                 return self.reply(200,json.dumps(result).encode())
-            except (OSError,ValueError,TypeError):
+            except (OSError,ValueError,TypeError) as error:
+                logging.warning("Local migration handoff failed (%s)", type(error).__name__)
                 return self.reply(400,b'{"error":"Local migration handoff unavailable"}')
         if self.path != "/api/security/reports":
             return self.reply(404, b'{"error":"Not found"}')
