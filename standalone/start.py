@@ -37,7 +37,9 @@ if os.getuid() == 0:
     except OSError:
         print("Private history directory initialization failed", flush=True)
     # Optional collector writes to a root-owned tmpfs path, never app-writable data.
-    if smart_enabled():
+    enabled=smart_enabled()
+    os.environ['SC_SMART_ENABLED']='1' if enabled else '0'
+    if enabled:
         import subprocess
         subprocess.Popen(["/usr/local/bin/python", "-m", "security_center.smart_worker"],
                          env={"PATH": "/usr/sbin:/usr/bin:/bin", "PYTHONPATH": "/app",

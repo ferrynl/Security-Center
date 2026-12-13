@@ -12,6 +12,7 @@ from security_center.runtime_checks import check_runtime
 from security_center.evidence import collect_pro
 from security_center.pro_reports import MAX_BYTES as REPORT_BYTES, app_coverage, normalize, read_reports, write_reports
 from security_center.pro_export import export_diagnostics
+from security_center import migration_handoff
 from security_center import security_history
 from security_center.supervisor import fetch_incidents
 from security_center.history import CORE_LIMIT, HARDWARE_LIMITS, load_history, save_history
@@ -180,6 +181,19 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if ipaddress.ip_address(self.client_address[0]) != INGRESS:
             return self.reply(403, b'{"error":"Ingress required"}')
+        if self.path in ("/api/migration/prepare","/api/migration/remove"):
+            if self.headers.get("X-Security-Center-Migration")!="1" or self.headers.get("Transfer-Encoding") or self.headers.get("Content-Length","0")!="0":
+                return self.reply(400,b'{"error":"Invalid migration request"}')
+            try:
+                if self.path.endswith("/prepare"):
+                    with LOCK:
+                        rows=list(HISTORY)
+                    result=migration_handoff.publish(rows,os.environ.get("SC_SMART_ENABLED")=="1" if "SC_SMART_ENABLED" in os.environ else None)
+                else:
+                    result=migration_handoff.remove()
+                return self.reply(200,json.dumps(result).encode())
+            except (OSError,ValueError,TypeError):
+                return self.reply(400,b'{"error":"Local migration handoff unavailable"}')
         if self.path != "/api/security/reports":
             return self.reply(404, b'{"error":"Not found"}')
         if (self.headers.get("X-Security-Center-Import") != "1"
