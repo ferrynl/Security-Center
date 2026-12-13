@@ -24,7 +24,19 @@ def normalize(data):
     hours = integer(section("power_on_time").get("hours"))
     if hours is None:
         hours = integer(nvme.get("power_on_hours"))
-    return {"passed": passed if type(passed) is bool else None,
+    ata = {}
+    attributes = section("ata_smart_attributes").get("table")
+    if isinstance(attributes, list):
+        for row in attributes[:256]:
+            if isinstance(row, dict) and type(row.get("id")) is int:
+                raw = row.get("raw")
+                if isinstance(raw, dict):
+                    ata[row["id"]] = integer(raw.get("value"))
+    return {"reallocated_sectors": ata.get(5),
+            "pending_sectors": ata.get(197),
+            "uncorrectable_sectors": ata.get(198),
+            "interface_crc_errors": ata.get(199),
+            "passed": passed if type(passed) is bool else None,
             "temperature_c": temperature, "power_on_hours": hours,
             "wear_percent": integer(nvme.get("percentage_used"), 255),
             "media_errors": integer(nvme.get("media_errors")),
@@ -44,6 +56,8 @@ def collect(sys_block=Path("/sys/block"), run=subprocess.run):
             if len(result.stdout) > 262144:
                 continue
             data = json.loads(result.stdout)
+            if result.returncode & 3:
+                continue
             values = normalize(data)
             if not any(v is not None for v in values.values()):
                 continue
