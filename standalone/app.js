@@ -409,8 +409,14 @@ async function storageStats(){
     if(!points.length){ctx.fillStyle="#52657a";ctx.fillText("No backup data available",left,top+24);}
     else {ctx.fillStyle="#52657a";ctx.fillText("Older",left,bottom+20);ctx.fillText("Latest",right-55,bottom+20);}
     const coverage=b.coverage??{};
-    el("backup-coverage").replaceChildren(...(coverage.apps??[]).map(app=>{const p=document.createElement("p");p.textContent=app.slug+" · "+(app.last_backup?"Last observed backup: "+new Date(app.last_backup).toLocaleString():"Backup membership not verified")+" · Restore not verified";return p;}));
-    if(!coverage.apps?.length)el("backup-coverage").textContent="Backup membership unavailable or collecting.";
+    const coverageTarget=el("backup-coverage");coverageTarget.replaceChildren();
+    storageTable(coverageTarget,["App","Last backup","Backup size*","Restore"],(coverage.apps??[]).map(app=>[
+      appRows.find(a=>a.slug===app.slug)?.name??app.slug.replace(/^[a-f0-9]{8}_/,"").replace(/_/g," "),
+      app.last_backup?new Date(app.last_backup).toLocaleDateString():"—",
+      Number.isFinite(app.backup_size_mb)?app.backup_size_mb.toFixed(1)+" MB":"—",
+      app.restore_verified?"Verified":"Not verified"
+    ]),"Backup membership unavailable or collecting.");
+    if(coverage.apps?.length){const note=document.createElement("small");note.textContent="* Whole backup size, not app size. — = not verified.";coverageTarget.append(note);}
     const files=d.visible_files??{}, attr=d.attribution??{}, daily=d.daily_database??{}, health=d.disk_health??{};
     const size=storageSize;
     const visible=el("visible-files");
