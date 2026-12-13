@@ -2,6 +2,7 @@
 import ipaddress
 import json
 import logging
+from security_center.migration_http import empty_request
 import os
 from collections import deque
 import threading
@@ -183,7 +184,8 @@ class Handler(BaseHTTPRequestHandler):
         if ipaddress.ip_address(self.client_address[0]) != INGRESS:
             return self.reply(403, b'{"error":"Ingress required"}')
         if self.path in ("/api/migration/prepare","/api/migration/remove"):
-            if self.headers.get("X-Security-Center-Migration")!="1" or self.headers.get("Transfer-Encoding") or self.headers.get("Content-Length","0")!="0":
+            if self.headers.get("X-Security-Center-Migration")!="1" or not empty_request(self):
+                self.close_connection = True
                 logging.warning("Migration request rejected: invalid header or HTTP body framing")
                 return self.reply(400,b'{"error":"Invalid migration request"}')
             try:
