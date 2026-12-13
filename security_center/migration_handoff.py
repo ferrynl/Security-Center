@@ -4,14 +4,14 @@ import os
 from pathlib import Path
 import tempfile
 
-ROOT=Path("/share/control-center-migration")
+ROOT=Path("/share/control-center-security")
 
-def publish(history,smart_enabled,root=ROOT):
+def publish(history,smart_enabled,root=ROOT,security_history=()):
     root=Path(root)
     if not root.is_dir() or root.is_symlink():
         raise ValueError("Shared migration directory unavailable")
-    rows=[{key:row.get(key) for key in ("sampled_at","cpu","ram","swap")} for row in list(history)[-1440:]]
-    payloads={"security.json":{"schema_version":3,"history":rows},
+    rows=[{key:row.get(key) for key in ("sampled_at","cpu","ram","swap")} for row in list(history)[-2160:]]
+    payloads={"security.json":{"schema_version":3,"history":rows,"security_history":list(security_history)[-720:]},
               "security-settings.json":{"smart_enabled":smart_enabled} if type(smart_enabled) is bool else {}}
     for name,payload in payloads.items():
         raw=json.dumps(payload,allow_nan=False).encode()

@@ -187,8 +187,9 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if self.path.endswith("/prepare"):
                     with LOCK:
-                        rows=list(HISTORY)
-                    result=migration_handoff.publish(rows,os.environ.get("SC_SMART_ENABLED")=="1" if "SC_SMART_ENABLED" in os.environ else None)
+                        rows=sorted([row for row in ARCHIVE if not HISTORY or row["sampled_at"]<HISTORY[0]["sampled_at"]]+list(HISTORY),key=lambda row:row["sampled_at"])
+                        security_rows=list(SECURITY_ROWS)
+                    result=migration_handoff.publish(rows,os.environ.get("SC_SMART_ENABLED")=="1" if "SC_SMART_ENABLED" in os.environ else None,security_history=security_rows)
                 else:
                     result=migration_handoff.remove()
                 return self.reply(200,json.dumps(result).encode())

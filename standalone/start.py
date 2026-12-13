@@ -45,6 +45,27 @@ if os.getuid() == 0:
                          env={"PATH": "/usr/sbin:/usr/bin:/bin", "PYTHONPATH": "/app",
                               "PYTHONDONTWRITEBYTECODE": "1"}, close_fds=True,
                          stdin=subprocess.DEVNULL)
+    # Prepare a dedicated handoff directory, not the shared mount itself.
+    try:
+        share=os.open("/share",os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:
+            try:
+                os.mkdir("control-center-security",mode=0o755,dir_fd=share)
+            except FileExistsError:
+                pass
+            fd=os.open("control-center-security",os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=share)
+            try:
+                info=os.fstat(fd)
+                if info.st_uid not in (0,UID):
+                    raise PermissionError("Unexpected handoff owner")
+                os.fchown(fd,UID,GID)
+                os.fchmod(fd,0o755)
+            finally:
+                os.close(fd)
+        finally:
+            os.close(share)
+    except OSError:
+        print("Optional migration directory unavailable",flush=True)
     os.setgroups([])
     os.setgid(GID)
     os.setuid(UID)
