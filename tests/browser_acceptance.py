@@ -32,6 +32,13 @@ FIXTURES["security"].update({
                  "checks": {"non_root": "ok"}, "apps": {"reported": 0}}],
 })
 FIXTURES["security/reports"] = {"status": "saved"}
+FIXTURES["storage"]["smart"] = {"status":"partial","sampled_at":NOW,"devices":[
+    {"device":"nvme0n1","passed":True,"temperature_c":42,"wear_percent":5,"media_errors":0},
+    {"device":"sda","passed":False,"pending_sectors":2}]}
+FIXTURES["storage"]["smart_history"] = {"status":"reported","rows":[
+    {"device":"nvme0n1","sampled_at":NOW-3600,"temperature_c":40,"wear_percent":5},
+    {"device":"nvme0n1","sampled_at":NOW,"temperature_c":42,"wear_percent":5}]}
+
 FIXTURES["storage"]["attribution"]["apps"] = [
     {"slug":"12345678_small_app","reported_bytes":1024,"data_bytes":1024,"config_bytes":None},
     {"slug":"23e0b5b5_ha_bandwidth","reported_bytes":6*1024**3,"data_bytes":6*1024**3,"config_bytes":0},
@@ -121,6 +128,12 @@ with sync_playwright() as p:
         go("storage")
         page.get_by_text("14136.0 MB",exact=False).wait_for()
         assert page.locator("#backup-growth").inner_text()=="-77.2%"
+        page.locator("#smart-devices").get_by_text("42 °C",exact=True).wait_for()
+        assert page.locator("#smart-devices .smart-card").count()==2
+        assert page.locator("#smart-devices").get_by_text("Attention: reported disk warning or error",exact=True).is_visible()
+        assert page.locator("#smart-history canvas").count()==2
+        assert page.locator("#smart-history").get_by_text("2 hourly observations · latest 42°C",exact=True).is_visible()
+
         table=page.locator("#app-storage table")
         assert table.locator("thead th").all_text_contents()==["App","Total*","Data","Config"]
         rows=table.locator("tbody tr")
