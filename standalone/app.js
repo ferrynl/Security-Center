@@ -369,6 +369,65 @@ function closeMenu(){el("main-nav").classList.remove("open");el("menu-toggle").s
 el("menu-toggle").addEventListener("click",()=>{const open=el("main-nav").classList.toggle("open");el("menu-toggle").setAttribute("aria-expanded",String(open));});
 for(const link of document.querySelectorAll("#main-nav a"))link.addEventListener("click",closeMenu);
 
+function storageSize(value){
+  if(!Number.isFinite(value)||value<0)return "—";
+  if(value===0)return "0 B";
+  if(value<1024)return value+" B";
+  const units=["KiB","MiB","GiB","TiB"];let n=value/1024,i=0;
+  while(n>=1024&&i<units.length-1){n/=1024;i++;}
+  return n.toFixed(n<10?2:1)+" "+units[i];
+}
+function storageTable(target,headers,rows,empty,compact=false){
+  if(!rows.length){const p=document.createElement("p");p.textContent=empty;target.append(p);return;}
+  const wrap=document.createElement("div");wrap.className="storage-table-wrap";
+  const table=document.createElement("table");table.className="storage-table"+(compact?" compact":"");
+  const head=table.createTHead().insertRow();
+  for(const label of headers){const th=document.createElement("th");th.scope="col";th.textContent=label;head.append(th);}
+  const body=table.createTBody();
+  for(const values of rows){const row=body.insertRow();values.forEach((value,i)=>{const cell=row.insertCell();cell.textContent=value;if(value==="—")cell.title="Not measured";if(i===0)cell.className="storage-name";});}
+  wrap.append(table);target.append(wrap);
+}
+function renderSmart(data,history){
+  const target=el("smart-devices"), trends=el("smart-history");
+  target.replaceChildren();trends.replaceChildren();
+  const rows=data?.devices??[];
+  const status=document.createElement("p");
+  status.textContent=rows.length?"Last SMART reading: "+new Date(data.sampled_at*1000).toLocaleString():(data?.status==="stale"?"SMART reading expired.":"SMART unavailable. Check hardware access and collector configuration.");
+  target.append(status);
+  const fields=[["Temperature","temperature_c"," °C"],["Wear used","wear_percent","%"],["Power-on hours","power_on_hours"," h"],["Media errors","media_errors",""],["Critical warning bits","critical_warning",""],["Unsafe shutdowns","unsafe_shutdowns",""],["Reallocated sectors","reallocated_sectors",""],["Pending sectors","pending_sectors",""],["Uncorrectable sectors","uncorrectable_sectors",""],["Interface CRC errors","interface_crc_errors",""]];
+  for(const disk of rows){
+    const card=document.createElement("article");card.className="smart-card";
+    const title=document.createElement("h3");title.textContent=disk.device;card.append(title);
+    const health=document.createElement("p");
+    const warning=disk.passed===false||disk.critical_warning>0||disk.pending_sectors>0||disk.uncorrectable_sectors>0||disk.media_errors>0||disk.reallocated_sectors>0||disk.wear_percent>=100;
+    health.className=warning?"smart-warning":"muted";
+    health.textContent=warning?"Attention: reported disk warning or error":disk.passed===true?"SMART self-assessment passed":"Health not verified";
+    card.append(health);
+    storageTable(card,["Measurement","Value"],fields.map(([label,key,unit])=>[label,Number.isFinite(disk[key])?disk[key]+unit:"—"]),"No measurements",true);
+    target.append(card);
+  }
+  const records=history?.rows??[];
+  if(!records.length){trends.textContent="No SMART history yet.";return;}
+  const heading=document.createElement("h3");heading.textContent="SMART history · last 30 days";trends.append(heading);
+  const devices=[...new Set(records.map(r=>r.device))].slice(0,8);
+  for(const device of devices){
+    for(const [label,key,unit,max] of [["Temperature","temperature_c","°C",100],["Wear used","wear_percent","%",100]]){
+      const samples=records.filter(r=>r.device===device&&Number.isFinite(r[key])&&Number.isFinite(r.sampled_at)).sort((a,b)=>a.sampled_at-b.sampled_at);
+      if(!samples.length)continue;
+      const title=document.createElement("h3");title.textContent=device+" · "+label;trends.append(title);
+      const canvas=document.createElement("canvas");canvas.width=640;canvas.height=180;canvas.setAttribute("aria-label",device+" "+label+" history");trends.append(canvas);
+      const ctx=canvas.getContext("2d"), x0=65,x1=625,y0=15,y1=150;
+      const limit=Math.max(max,...samples.map(r=>r[key])), first=samples[0].sampled_at,last=samples.at(-1).sampled_at;
+      ctx.font="14px system-ui";ctx.fillStyle="#52657a";
+      for(let i=0;i<=4;i++){const y=y1-(y1-y0)*i/4;ctx.strokeStyle="#dce5ef";ctx.beginPath();ctx.moveTo(x0,y);ctx.lineTo(x1,y);ctx.stroke();ctx.fillText(Math.round(limit*i/4)+unit,4,y+4);}
+      ctx.strokeStyle="#1769d1";ctx.fillStyle="#1769d1";ctx.lineWidth=2;ctx.beginPath();
+      let previous=null;
+      for(const row of samples){const x=last===first?(x0+x1)/2:x0+(x1-x0)*(row.sampled_at-first)/(last-first),y=y1-(y1-y0)*row[key]/limit;if(previous===null||row.sampled_at-previous>7200)ctx.moveTo(x,y);else ctx.lineTo(x,y);previous=row.sampled_at;}
+      ctx.stroke();for(const row of samples){const x=last===first?(x0+x1)/2:x0+(x1-x0)*(row.sampled_at-first)/(last-first);ctx.fillRect(x-1,y1-(y1-y0)*row[key]/limit-1,3,3);}
+      const note=document.createElement("small");note.textContent=samples.length+" hourly observations · latest "+samples.at(-1)[key]+unit;trends.append(note);
+    }
+  }
+}
 async function storageStats(){
   try{
     const r=await fetch("api/storage",{cache:"no-store"});
@@ -391,22 +450,33 @@ async function storageStats(){
     if(!points.length){ctx.fillStyle="#52657a";ctx.fillText("No backup data available",left,top+24);}
     else {ctx.fillStyle="#52657a";ctx.fillText("Older",left,bottom+20);ctx.fillText("Latest",right-55,bottom+20);}
     const coverage=b.coverage??{};
-    el("backup-coverage").replaceChildren(...(coverage.apps??[]).map(app=>{const p=document.createElement("p");p.textContent=app.slug+" · "+(app.last_backup?"Last observed backup: "+new Date(app.last_backup).toLocaleString():"Backup membership not verified")+" · Restore not verified";return p;}));
-    if(!coverage.apps?.length)el("backup-coverage").textContent="Backup membership unavailable or collecting.";
-    const files=d.visible_files??{};
-    const lines=[files.status??"Unavailable"];
-    if(typeof files.bytes==="number"){lines.push("Visible logical size: "+gib(files.bytes),"Database candidates: "+gib(files.database_candidate_bytes),"Archive candidates: "+gib(files.archive_candidate_bytes));for(const item of files.largest??[])lines.push(item.path+" · "+gib(item.bytes));}
-    el("visible-files").replaceChildren(...lines.map(line=>{const p=document.createElement("p");p.textContent=line;return p;}));
-    const attr=d.attribution??{};
-    const appLines=(attr.apps??[]).map(item=>item.slug+" · "+gib(item.reported_bytes)+" · data "+gib(item.data_bytes)+" · config "+gib(item.config_bytes));
-    const daily=d.daily_database??{};
-    const dailyLines=[daily.delta_bytes==null?"Daily change unavailable: need two consecutive complete days":"Daily change: "+(daily.delta_bytes>=0?"+":"")+(daily.delta_bytes/1048576).toFixed(2)+" MiB",...(daily.rows??[]).map(row=>row.day+" · "+(row.database_bytes/1048576).toFixed(2)+" MiB")];
-    const health=d.disk_health??{};
-    for(const [id,lines] of [["app-storage",appLines.length?appLines:["Per-app storage unavailable"]],["daily-storage",dailyLines],["disk-health",[health.lifetime_used_percent==null?"Lifetime estimate unavailable on this device":fmt(health.lifetime_used_percent)+" estimated lifetime used"+(health.warning?" · Warning":"")]]]){
-      el(id).replaceChildren(...lines.map(line=>{const p=document.createElement("p");p.textContent=line;return p;}));
-    }
-    el("disk-breakdown").replaceChildren(...(attr.items??[]).map(item=>{const p=document.createElement("p");p.textContent=item.category+" · "+gib(item.used_bytes);return p;}));
-    if(!attr.items?.length)el("disk-breakdown").textContent="Category data unavailable. No additional host permissions have been requested.";
+    const coverageTarget=el("backup-coverage");coverageTarget.replaceChildren();
+    storageTable(coverageTarget,["App","Last backup","Backup size*","Restore"],(coverage.apps??[]).map(app=>[
+      appRows.find(a=>a.slug===app.slug)?.name??app.slug.replace(/^[a-f0-9]{8}_/,"").replace(/_/g," "),
+      app.last_backup?new Date(app.last_backup).toLocaleDateString():"—",
+      Number.isFinite(app.backup_size_mb)?app.backup_size_mb.toFixed(1)+" MB":"—",
+      app.restore_verified?"Verified":"Not verified"
+    ]),"Backup membership unavailable or collecting.");
+    if(coverage.apps?.length){const note=document.createElement("small");note.textContent="* Whole backup size, not app size. — = not verified.";coverageTarget.append(note);}
+    const files=d.visible_files??{}, attr=d.attribution??{}, daily=d.daily_database??{}, health=d.disk_health??{};
+    const size=storageSize;
+    const visible=el("visible-files");
+    visible.replaceChildren();
+    const summary=document.createElement("p");
+    summary.textContent="Total: "+size(files.bytes)+" · Databases: "+size(files.database_candidate_bytes)+" · Archives: "+size(files.archive_candidate_bytes);
+    visible.append(summary);
+    storageTable(visible,["File","Size"],(files.largest??[]).map(item=>[item.path,size(item.bytes)]),"No file measurements available",true);
+    const apps=(attr.apps??[]).slice().sort((a,b)=>(b.reported_bytes??-1)-(a.reported_bytes??-1));
+    const appTarget=el("app-storage");appTarget.replaceChildren();
+    storageTable(appTarget,["App","Total*","Data","Config"],apps.map(item=>[appRows.find(a=>a.slug===item.slug)?.name??item.slug.replace(/^[a-f0-9]{8}_/,"").replace(/_/g," "),size(item.reported_bytes),size(item.data_bytes),size(item.config_bytes)]),"Per-app storage unavailable");
+    const note=document.createElement("small");note.textContent="* Total of reported categories only. — = not measured; Docker layers excluded.";appTarget.append(note);
+    const dailyTarget=el("daily-storage");dailyTarget.replaceChildren();
+    const delta=document.createElement("p");delta.textContent=daily.delta_bytes==null?"Daily change unavailable: need two consecutive complete days":"Daily change: "+(daily.delta_bytes>=0?"+":"−")+size(Math.abs(daily.delta_bytes));dailyTarget.append(delta);
+    storageTable(dailyTarget,["Date","Database size"],(daily.rows??[]).map(row=>[row.day,size(row.database_bytes)]),"No daily measurements",true);
+    el("disk-health").textContent=health.lifetime_used_percent==null?"Not reported by Supervisor. Full SMART diagnostics unavailable.":fmt(health.lifetime_used_percent)+" estimated lifetime used"+(health.warning?" · Warning":"");
+    renderSmart(d.smart,d.smart_history);
+    const breakdown=el("disk-breakdown");breakdown.replaceChildren();
+    storageTable(breakdown,["Category","Size"],(attr.items??[]).map(item=>[item.category.replace(/_/g," "),size(item.used_bytes)]),"Category data unavailable",true);
     const rows=(b.backups??[]).map(item=>{const p=document.createElement("p");p.textContent=new Date(item.date).toLocaleString()+" · "+item.type+" · "+(typeof item.size_mb==="number"?item.size_mb.toFixed(1)+" MB":"Size unavailable");return p;});
     el("backup-list").replaceChildren(...rows);if(!rows.length)el("backup-list").textContent="Backup inventory: "+(b.status??"collecting");
   }catch{el("backup-list").textContent="Storage diagnostics unavailable";}

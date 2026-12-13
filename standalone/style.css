@@ -28,3 +28,17 @@ select{font:inherit;border:1px solid var(--line);border-radius:5px;padding:5px;c
 .security-section p{overflow-wrap:anywhere}
 #security-import select{width:100%;max-width:100%}
 #security-history ul{max-height:24rem;overflow:auto}
+
+/* Compact storage diagnostics tables, scoped to their own scroll region. */
+.storage-table-wrap{max-width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:8px;margin:10px 0}
+.storage-table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.storage-table th,.storage-table td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.storage-table th{background:#edf3f9;color:var(--muted);font-size:11px;font-weight:700}
+.storage-table th:first-child,.storage-table td:first-child{text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:100px}
+.storage-table td:first-child{font-weight:550}
+.storage-table tr:last-child td{border-bottom:0}
+.storage-table tbody tr:nth-child(even){background:#f8fafc}
+.storage-table:not(.compact){min-width:350px}
+@media(max-width:680px){.storage-table th,.storage-table td{padding:8px 6px;font-size:11px}.storage-table:not(.compact){min-width:280px}.storage-table th:first-child,.storage-table td:first-child{min-width:76px}}
+
+#smart-devices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px;margin:12px 0}#smart-devices>p{grid-column:1/-1}.smart-card{padding:12px;box-shadow:none}.smart-warning{color:#a63a16;font-weight:650}#smart-history canvas{max-width:640px;margin:8px 0}#smart-history h3{margin-top:16px}
