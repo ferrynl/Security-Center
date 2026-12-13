@@ -387,6 +387,47 @@ function storageTable(target,headers,rows,empty,compact=false){
   for(const values of rows){const row=body.insertRow();values.forEach((value,i)=>{const cell=row.insertCell();cell.textContent=value;if(value==="—")cell.title="Not measured";if(i===0)cell.className="storage-name";});}
   wrap.append(table);target.append(wrap);
 }
+function renderSmart(data,history){
+  const target=el("smart-devices"), trends=el("smart-history");
+  target.replaceChildren();trends.replaceChildren();
+  const rows=data?.devices??[];
+  const status=document.createElement("p");
+  status.textContent=rows.length?"Last SMART reading: "+new Date(data.sampled_at*1000).toLocaleString():(data?.status==="stale"?"SMART reading expired.":"SMART unavailable. Check hardware access and collector configuration.");
+  target.append(status);
+  const fields=[["Temperature","temperature_c"," °C"],["Wear used","wear_percent","%"],["Power-on hours","power_on_hours"," h"],["Media errors","media_errors",""],["Critical warning bits","critical_warning",""],["Unsafe shutdowns","unsafe_shutdowns",""],["Reallocated sectors","reallocated_sectors",""],["Pending sectors","pending_sectors",""],["Uncorrectable sectors","uncorrectable_sectors",""],["Interface CRC errors","interface_crc_errors",""]];
+  for(const disk of rows){
+    const card=document.createElement("article");card.className="smart-card";
+    const title=document.createElement("h3");title.textContent=disk.device;card.append(title);
+    const health=document.createElement("p");
+    const warning=disk.passed===false||disk.critical_warning>0||disk.pending_sectors>0||disk.uncorrectable_sectors>0||disk.media_errors>0||disk.reallocated_sectors>0||disk.wear_percent>=100;
+    health.className=warning?"smart-warning":"muted";
+    health.textContent=warning?"Attention: reported disk warning or error":disk.passed===true?"SMART self-assessment passed":"Health not verified";
+    card.append(health);
+    storageTable(card,["Measurement","Value"],fields.map(([label,key,unit])=>[label,Number.isFinite(disk[key])?disk[key]+unit:"—"]),"No measurements",true);
+    target.append(card);
+  }
+  const records=history?.rows??[];
+  if(!records.length){trends.textContent="No SMART history yet.";return;}
+  const heading=document.createElement("h3");heading.textContent="SMART history · last 30 days";trends.append(heading);
+  const devices=[...new Set(records.map(r=>r.device))].slice(0,8);
+  for(const device of devices){
+    for(const [label,key,unit,max] of [["Temperature","temperature_c","°C",100],["Wear used","wear_percent","%",100]]){
+      const samples=records.filter(r=>r.device===device&&Number.isFinite(r[key])&&Number.isFinite(r.sampled_at)).sort((a,b)=>a.sampled_at-b.sampled_at);
+      if(!samples.length)continue;
+      const title=document.createElement("h3");title.textContent=device+" · "+label;trends.append(title);
+      const canvas=document.createElement("canvas");canvas.width=640;canvas.height=180;canvas.setAttribute("aria-label",device+" "+label+" history");trends.append(canvas);
+      const ctx=canvas.getContext("2d"), x0=65,x1=625,y0=15,y1=150;
+      const limit=Math.max(max,...samples.map(r=>r[key])), first=samples[0].sampled_at,last=samples.at(-1).sampled_at;
+      ctx.font="14px system-ui";ctx.fillStyle="#52657a";
+      for(let i=0;i<=4;i++){const y=y1-(y1-y0)*i/4;ctx.strokeStyle="#dce5ef";ctx.beginPath();ctx.moveTo(x0,y);ctx.lineTo(x1,y);ctx.stroke();ctx.fillText(Math.round(limit*i/4)+unit,4,y+4);}
+      ctx.strokeStyle="#1769d1";ctx.fillStyle="#1769d1";ctx.lineWidth=2;ctx.beginPath();
+      let previous=null;
+      for(const row of samples){const x=last===first?(x0+x1)/2:x0+(x1-x0)*(row.sampled_at-first)/(last-first),y=y1-(y1-y0)*row[key]/limit;if(previous===null||row.sampled_at-previous>7200)ctx.moveTo(x,y);else ctx.lineTo(x,y);previous=row.sampled_at;}
+      ctx.stroke();for(const row of samples){const x=last===first?(x0+x1)/2:x0+(x1-x0)*(row.sampled_at-first)/(last-first);ctx.fillRect(x-1,y1-(y1-y0)*row[key]/limit-1,3,3);}
+      const note=document.createElement("small");note.textContent=samples.length+" hourly observations · latest "+samples.at(-1)[key]+unit;trends.append(note);
+    }
+  }
+}
 async function storageStats(){
   try{
     const r=await fetch("api/storage",{cache:"no-store"});
@@ -433,6 +474,7 @@ async function storageStats(){
     const delta=document.createElement("p");delta.textContent=daily.delta_bytes==null?"Daily change unavailable: need two consecutive complete days":"Daily change: "+(daily.delta_bytes>=0?"+":"−")+size(Math.abs(daily.delta_bytes));dailyTarget.append(delta);
     storageTable(dailyTarget,["Date","Database size"],(daily.rows??[]).map(row=>[row.day,size(row.database_bytes)]),"No daily measurements",true);
     el("disk-health").textContent=health.lifetime_used_percent==null?"Not reported by Supervisor. Full SMART diagnostics unavailable.":fmt(health.lifetime_used_percent)+" estimated lifetime used"+(health.warning?" · Warning":"");
+    renderSmart(d.smart,d.smart_history);
     const breakdown=el("disk-breakdown");breakdown.replaceChildren();
     storageTable(breakdown,["Category","Size"],(attr.items??[]).map(item=>[item.category.replace(/_/g," "),size(item.used_bytes)]),"Category data unavailable",true);
     const rows=(b.backups??[]).map(item=>{const p=document.createElement("p");p.textContent=new Date(item.date).toLocaleString()+" · "+item.type+" · "+(typeof item.size_mb==="number"?item.size_mb.toFixed(1)+" MB":"Size unavailable");return p;});
