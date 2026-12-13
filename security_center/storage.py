@@ -96,12 +96,16 @@ def supervisor_disk_usage(token, reader=get_data):
 
 
 def disk_health(token, reader=get_data):
-    data = reader("/host/info",token)
-    value = data.get("disk_life_time") if isinstance(data,dict) else None
-    if type(value) not in (int,float) or not math.isfinite(value) or not 0<=value<=100:
-        return {"status":"unavailable","lifetime_used_percent":None,"scope":"Supervisor data-disk lifetime estimate; not full SMART"}
-    return {"status":"reported","lifetime_used_percent":value,
-            "warning":value>=80,"scope":"Supervisor data-disk lifetime estimate; not full SMART"}
+    """Supervisor estimate only; never infer SMART health from missing telemetry."""
+    data = reader("/host/info", token)
+    value = data.get("disk_life_time") if isinstance(data, dict) else None
+    valid = type(value) in (int, float) and math.isfinite(value) and 0 <= value <= 100
+    return {"status": "reported" if valid else "unavailable",
+            "lifetime_used_percent": value if valid else None,
+            "warning": value >= 80 if valid else None,
+            "smart_status": "unavailable",
+            "smart_reason": "not_exposed_by_supervisor",
+            "scope": "Supervisor data-disk lifetime estimate; not full SMART"}
 
 def backup_coverage(token, apps, reader=get_data):
     """Report only explicit app membership from bounded backup metadata."""
