@@ -4,9 +4,9 @@ import tempfile
 import unittest
 
 from security_center.evidence import collect_pro, MAX_AGE
-from security_center.pro_reports import app_coverage, normalize, read_reports, write_reports
+from security_center.pro_reports import app_coverage, normalize, read_reports, write_reports, product
 from security_center.pro_export import export_diagnostics
-from security_center.security_history import load, record
+from security_center.security_history import load, record, safe_row
 from tools.publish_scan_evidence import release_evidence
 
 SHA = "a" * 40
@@ -59,6 +59,24 @@ class ProSecurityTests(unittest.TestCase):
         self.assertEqual(app_coverage([APP], rows, now=NOW + 8 * 86400)[0]["status"], "stale")
         with self.assertRaises(ValueError):
             normalize("random_twinkly_kerst", self.report(), now=NOW)
+
+    def test_new_owned_apps_and_future_reports(self):
+        for slug, name in (("ha_seo", "HA SEO"), ("mybanksflow", "MyBanksFlow"),
+                           ("ha_control_center_beta", "Home Control Center Beta")):
+            self.assertEqual(product("12abcd34_" + slug), name)
+            self.assertEqual(normalize(slug, dict(self.report(), app=name), now=NOW)["app"], name)
+        report = normalize(SLUG, self.report(), now=NOW)
+        self.assertEqual(app_coverage([APP], {SLUG: report}, now=NOW-1)[0]["status"], "stale")
+
+    def test_inconsistent_release_evidence(self):
+        data = self.evidence()
+        data["severity"] = {"LOW": 1}
+        self.assertEqual(collect_pro(BUILD, reader=lambda url: data, machine="x86_64")["status"], "unavailable")
+
+    def test_unverified_history_has_no_totals(self):
+        row = safe_row({"sampled_at": NOW, "build": BUILD, "checks": {}, "apps": {},
+                        "cve": {"status": "stale", "total": 0, "fixable": 0}}, NOW)
+        self.assertIsNone(row["cve"]["total"])
 
     def test_restart_bounded_history_and_export(self):
         report = {"build": BUILD, "checks": [{"key": "non_root", "status": "ok"}],
