@@ -495,7 +495,7 @@ const securityLabels={
  no_new_privileges:["Privilege escalation protection","NoNewPrivs prevents gaining new privileges through exec. If ATTENTION appears, update Pro; do not disable Home Assistant protection mode or grant additional privileges. The check is local to this process."],
  private_data_directory:["Private diagnostics directory","The directory must be owned by this app and inaccessible to other users."],
  installed_image_cves:["Pro release vulnerabilities","Scan coverage for the matching Pro build is shown below."],
- other_app_security_checks:["Other applications’ internal checks","Not collected by Pro yet."]
+ other_app_security_checks:["Other applications’ internal checks","Imported app checks are partial evidence; review individual app coverage below."]
 };
 const appEvidenceStates = {
   reported: "Imported local checks",
@@ -525,7 +525,7 @@ function securityEvidence(data) {
     view.append(node("strong", scan.total + " findings · " + scan.fixable + " with fixes reported"),
       node("p", scan.version + " · " + scan.architecture + " · " + new Date(scan.scanned_at * 1000).toLocaleString()),
       node("p", "Published image digest: " + scan.digest),
-      node("p", "Matched to the running Pro build. Package coverage: " + scan.coverage.join(", ") + "."));
+      node("p", "Matched to the running Pro build identifier, not independently verified installed digest. Package coverage: " + scan.coverage.join(", ") + "."));
     const list = document.createElement("details");
     list.append(node("summary", scan.truncated ? "Show first " + scan.findings.length + " findings" : "Show findings"));
     const rows = document.createElement("ul");
