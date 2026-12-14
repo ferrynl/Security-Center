@@ -33,15 +33,20 @@ jobs:
           exit-code: '0'
       - name: Generate and verify bounded record
         run: |
+          set -euo pipefail
           python tools/publish_scan_evidence.py --image "$IMAGE" trivy.json "$VERSION" "$REVISION" amd64 "$DIGEST" amd64.json
+          container="$(docker run --rm -d --network none --entrypoint sleep "$IMAGE@$DIGEST" 60)"
+          trap 'docker stop "$container" >/dev/null 2>&1 || true' EXIT
+          python tools/observe_docker_installation.py "$container" local_ha_control_center_beta "$VERSION" "$IMAGE" > observation.json
           python - <<'PY'
           import json, os, time
           from security_center.exchange import installed
 
           now = int(time.time())
           app = dict(slug="local_ha_control_center_beta", version=os.environ["VERSION"])
-          identity = dict(app, architecture="amd64", image=os.environ["IMAGE"],
-                          digest=os.environ["DIGEST"], observed_at=now)
+          with open("observation.json", encoding="utf-8") as stream:
+              identity = json.load(stream)
+          assert identity["digest"] == os.environ["DIGEST"]
           with open("amd64.json", encoding="utf-8") as stream:
               report = json.load(stream)
           assert installed(identity, report, app, identity["image"], now)["status"] == "matched_installed"
