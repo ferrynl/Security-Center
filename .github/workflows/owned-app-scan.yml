@@ -1,0 +1,55 @@
+name: Owned app scan evidence
+on:
+  pull_request:
+    paths: ['.github/workflows/owned-app-scan.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  home-control-center:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      IMAGE: ghcr.io/ferrynl/ha-control-center-amd64
+      DIGEST: sha256:a763497ceb5887adc8ef97a005a30efdc4291b7e10374d2da735a2223ece1904
+      REVISION: d90f87c9d11fdd6331e518bd2e2fe115e53aaa0c
+      VERSION: 0.2.0-beta.14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm release identity
+        run: |
+          docker pull "$IMAGE@$DIGEST"
+          test "$(docker image inspect --format '{{.Architecture}}' "$IMAGE@$DIGEST")" = amd64
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE@$DIGEST")" = "$REVISION"
+      - uses: aquasecurity/trivy-action@0.35.0
+        with:
+          version: v0.77.0
+          image-ref: ${{ env.IMAGE }}@${{ env.DIGEST }}
+          scanners: vuln
+          format: json
+          output: trivy.json
+          exit-code: '0'
+      - name: Generate and verify bounded record
+        run: |
+          python tools/publish_scan_evidence.py --image "$IMAGE" trivy.json "$VERSION" "$REVISION" amd64 "$DIGEST" amd64.json
+          python - <<'PY'
+          import json, os, time
+          from security_center.exchange import installed
+
+          now = int(time.time())
+          app = dict(slug="local_ha_control_center_beta", version=os.environ["VERSION"])
+          identity = dict(app, architecture="amd64", image=os.environ["IMAGE"],
+                          digest=os.environ["DIGEST"], observed_at=now)
+          with open("amd64.json", encoding="utf-8") as stream:
+              report = json.load(stream)
+          assert installed(identity, report, app, identity["image"], now)["status"] == "matched_installed"
+          identity["digest"] = "sha256:" + "0" * 64
+          assert installed(identity, report, app, identity["image"], now) == {"status": "identity_mismatch"}
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: home-control-center-beta-amd64-evidence
+          path: amd64.json
+          if-no-files-found: error
