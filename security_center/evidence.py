@@ -57,12 +57,12 @@ def finding(row):
     return {"id": ident, **safe, "severity": severity if severity in SEVERITIES else "UNKNOWN"}
 
 
-def match_pro(document, build, architecture, now):
-    if not isinstance(document, dict) or document.get("schema_version") != 1:
+def match_pro(document, build, architecture, now, *, expected_image=None):
+    if not isinstance(document, dict) or type(document.get("schema_version")) is not int or document["schema_version"] != 1:
         return {"status": "unavailable"}
     if (document.get("sha") != build["sha"] or document.get("version") != build["version"]
             or document.get("architecture") != architecture
-            or document.get("image") != IMAGE + architecture
+            or document.get("image") != (expected_image or IMAGE + architecture)
             or not valid(DIGEST, document.get("digest"))):
         return {"status": "identity_mismatch"}
     stamp = integer(document.get("scanned_at"))
@@ -79,12 +79,17 @@ def match_pro(document, build, architecture, now):
     if (not isinstance(rows, list) or not isinstance(severity, dict) or set(severity) - set(SEVERITIES)
             or any(integer(value) is None for value in severity.values())
             or not isinstance(coverage, list) or not coverage or len(coverage) > 16
-            or not all(valid(VERSION, item) for item in coverage)
+            or "os-pkgs" not in coverage or not all(item in ("os-pkgs", "lang-pkgs") for item in coverage)
             or total is None or fixed is None or fixed > total or sum(severity.values()) != total
             or len(rows) != min(total, LIMIT)):
         return {"status": "unavailable"}
     rows = [finding(row) for row in rows]
     if any(row is None for row in rows):
+        return {"status": "unavailable"}
+    observed = {key: sum(row["severity"] == key for row in rows) for key in SEVERITIES}
+    if (any(count > severity.get(key, 0) for key, count in observed.items())
+            or sum(bool(row["fixed"]) for row in rows) > fixed
+            or fixed - sum(bool(row["fixed"]) for row in rows) > total - len(rows)):
         return {"status": "unavailable"}
     return {"status": "matched_build", "identity": "running_pro_build", **summary,
             "total": total, "fixable": fixed, "findings": rows, "severity": severity,
@@ -97,6 +102,6 @@ def collect_pro(build, *, reader=fetch_document, machine=None, now=None):
         return {"status": "identity_unavailable"}
     try:
         document = reader(BASE + build["sha"] + "/" + architecture + ".json")
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {"status": "unavailable"}
     return match_pro(document, build, architecture, time.time() if now is None else now)

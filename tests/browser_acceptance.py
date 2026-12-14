@@ -31,6 +31,10 @@ FIXTURES["security"].update({
     "history": [{"sampled_at": NOW, "build": {"version": "0.2.0-beta.5"}, "cve": {"total": 1},
                  "checks": {"non_root": "ok"}, "apps": {"reported": 0}}],
 })
+FIXTURES["security"]["apps"][0].update(
+    cve_status="matched_installed",
+    scan=dict(FIXTURES["security"]["cve"], status="matched_installed",
+              findings=[{"id": "CVE-app", "severity": "LOW", "package": "demo", "installed": "1", "fixed": "3"}]))
 FIXTURES["security/reports"] = {"status": "saved"}
 FIXTURES["storage"]["smart"] = {"status":"partial","sampled_at":NOW,"devices":[
     {"device":"nvme0n1","passed":True,"temperature_c":42,"wear_percent":5,"media_errors":0},
@@ -103,6 +107,10 @@ with sync_playwright() as p:
         page.get_by_text("1 findings · 1 with fixes reported", exact=True).wait_for()
         page.get_by_text("Show findings", exact=True).click()
         page.get_by_text("CVE-fixture · HIGH · example 1 · Fix: 2", exact=True).wait_for()
+        details = page.locator("#security-apps details").first
+        details.locator("summary").click()
+        assert "Verified installed image" in details.inner_text()
+        assert "CVE-app" in details.inner_text() and "Fix: 3" in details.inner_text()
         page.locator("#security-app").select_option("local_twinkly_kerst")
         page.locator("#security-file").set_input_files({
             "name": "report.json", "mimeType": "application/json", "buffer": b"{}",

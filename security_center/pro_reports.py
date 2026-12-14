@@ -15,8 +15,11 @@ OWNED = {
     "ha_bandwidth": "HA Bandwidth",
     "twinkly_kerst": "Christmas Control Center",
     "twinkly_kerst_beta": "Christmas Control Center",
+    "ha_seo": "HA SEO",
+    "mybanksflow": "MyBanksFlow",
+    "ha_control_center_beta": "Home Control Center Beta",
 }
-SLUG = re.compile(r"(?:[a-f0-9]{8}|local)_(aandelen_dashboard|ha_bandwidth|twinkly_kerst_beta|twinkly_kerst)")
+SLUG = re.compile(r"(?:[a-f0-9]{8}|local)_(aandelen_dashboard|ha_bandwidth|twinkly_kerst_beta|twinkly_kerst|ha_seo|mybanksflow|ha_control_center_beta)")
 REMEDIATION = {
     "security_admins": "Review the app's administrator accounts.",
     "security_sessions": "Review active sessions in the app.",
@@ -77,7 +80,7 @@ def read_reports(path):
         rows = json.loads(raw)
         if not isinstance(rows, list):
             return {}
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}
     result = {}
     for row in rows[:128]:
@@ -109,7 +112,7 @@ def app_coverage(apps, reports, *, now=None):
             row["status"] = "not_imported"
         elif not row["version"] or report["version"] != row["version"]:
             row["status"] = "version_mismatch"
-        elif now - datetime.fromisoformat(report["checked_at"]).timestamp() > MAX_AGE:
+        elif not 0 <= now - datetime.fromisoformat(report["checked_at"]).timestamp() <= MAX_AGE:
             row["status"] = "stale"
         else:
             row.update(status="reported" if report["checks"] else "no_checks_reported",
@@ -121,4 +124,4 @@ def app_coverage(apps, reports, *, now=None):
 
 def write_reports(path, reports):
     rows = list(reports.values())
-    return len(rows) <= 128 and save_history(path, rows)
+    return len(rows) <= 128 and len(json.dumps(rows).encode()) <= MAX_BYTES and save_history(path, rows)

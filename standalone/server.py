@@ -15,7 +15,7 @@ from security_center.evidence import collect_pro
 from security_center.pro_reports import MAX_BYTES as REPORT_BYTES, app_coverage, normalize, read_reports, write_reports
 from security_center.pro_export import export_diagnostics
 from security_center import migration_handoff
-from security_center import security_history
+from security_center import security_history, exchange
 from security_center.supervisor import fetch_incidents
 from security_center.history import CORE_LIMIT, HARDWARE_LIMITS, load_history, save_history
 from security_center.apps import collect_apps
@@ -44,6 +44,7 @@ REPORT_PATH = HISTORY_PATH.with_name("app-security-reports.json")
 SECURITY_ROWS = security_history.load(SECURITY_PATH)
 REPORTS = read_reports(REPORT_PATH)
 SECURITY_STORAGE = "collecting"
+FEEDS = {}
 CVE = {"status": "unavailable"}
 
 
@@ -51,15 +52,43 @@ def security_report():
     """Called under LOCK; returned observations contain only scoped fields."""
     runtime = check_runtime(HISTORY_PATH.parent)
     security_checks = [row for row in runtime["checks"] if row["key"] in security_history.LOCAL_KEYS]
-    apps = app_coverage(APPS.get("apps", []), REPORTS)
+    reports = dict(REPORTS)
+    for slug, feed in FEEDS.items():
+        if "report" in feed:
+            reports[slug] = feed["report"]
+    now = time.time()
+    apps = exchange.apply_scans(app_coverage(APPS.get("apps", []), reports, now=now), FEEDS, now)
+    for app in apps:
+        if FEEDS.get(app["slug"], {}).get("report", False) is None:
+            app["status"] = "feed_unavailable"
+    scan = CVE
+    if scan["status"] == "matched_build" and not 0 <= now - scan["scanned_at"] <= exchange.MAX_AGE:
+        scan = {"status": "stale"}
     cve_status = "unknown"
-    if CVE["status"] == "matched_build":
-        cve_status = "warning" if CVE["total"] else "ok"
+    if scan["status"] == "matched_build":
+        cve_status = "warning" if scan["total"] else "ok"
+        # A matching release scan is not an attestation of the installed image digest.
     security_checks.append({"key": "installed_image_cves", "status": cve_status})
+    coverage_status = "unknown"
+    statuses = [check["status"] for app in apps for check in app["checks"]]
+    if any(status in ("warning", "error") for status in statuses):
+        coverage_status = "warning"
+    security_checks.append({"key": "other_app_security_checks", "status": coverage_status})
     return {"build": BUILD, "sampled_at": time.time(), "checks": security_checks,
-            "scope": "Pro runtime, Pro release scan and administrator-imported checks",
+            "scope": "Pro runtime, Pro release scan and opt-in app reports and independently matched image scans",
             "inventory_status": "available" if APPS.get("status") not in (None, "unavailable") else "unavailable",
-            "cve": CVE, "apps": apps, "history": SECURITY_ROWS, "history_storage": SECURITY_STORAGE}
+            "cve": scan, "apps": apps, "history": SECURITY_ROWS, "history_storage": SECURITY_STORAGE}
+
+
+def collect_feeds():
+    global FEEDS
+    while True:
+        with LOCK:
+            apps = list(APPS.get("apps", []))
+        updated = exchange.collect(HISTORY_PATH.parent, apps)
+        with LOCK:
+            FEEDS = updated
+        time.sleep(60)
 
 
 def collect_security():
@@ -282,5 +311,6 @@ if __name__ == "__main__":
     threading.Thread(target=collect_logs, daemon=True).start()
     threading.Thread(target=collect_app_stats, daemon=True).start()
     threading.Thread(target=collect_storage, daemon=True).start()
+    threading.Thread(target=collect_feeds, daemon=True).start()
     threading.Thread(target=collect_security, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8099), Handler).serve_forever()

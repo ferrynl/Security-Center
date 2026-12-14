@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased security coverage
+- Pull opt-in app checks over mutual TLS and verify image scans against a separate installation observer.
+- Expire cached scan totals and retain hourly verified image counts. See docs/security-feeds.md.
+- Recognize HA SEO, MyBanksFlow and Home Control Center Beta for opt-in local reports.
+- Reject inconsistent scan evidence and future-dated app reports; distinguish build matching from installed digest verification.
+- Suppress unverified historical CVE totals and expose partial app-check coverage.
+- Add regression cases for the new coverage and validation rules.
+
 ## 0.2.0-beta.5
 - Responsive storage and backup tables, adaptive units and explicit missing values.
 - Report whole backup sizes without implying per-app size or verified restore.
