@@ -45,6 +45,11 @@ def safe_row(row, now):
     scan = {key: integer(cve.get(key)) for key in ("scanned_at", "total", "fixable")}
     scan["status"] = cve["status"] if cve.get("status") in CVE_STATES else "unavailable"
     scan["digest"] = cve["digest"] if valid(DIGEST, cve.get("digest")) else None
+    if (scan["status"] != "matched_build" or scan["digest"] is None
+            or scan["total"] is None or scan["fixable"] is None or scan["fixable"] > scan["total"]):
+        if scan["status"] == "matched_build":
+            scan["status"] = "unavailable"
+        scan["total"] = scan["fixable"] = None
     return {"sampled_at": stamp, "build": {
                 "version": build["version"] if valid(VERSION, build.get("version")) else None,
                 "sha": build["sha"] if valid(SHA, build.get("sha")) else None},
