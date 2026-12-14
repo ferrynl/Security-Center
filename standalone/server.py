@@ -55,7 +55,16 @@ def security_report():
     cve_status = "unknown"
     if CVE["status"] == "matched_build":
         cve_status = "warning" if CVE["total"] else "ok"
+        # A matching release scan is not an attestation of the installed image digest.
     security_checks.append({"key": "installed_image_cves", "status": cve_status})
+    coverage_status = "unknown"
+    if apps and all(app["status"] == "reported" for app in apps):
+        statuses = [check["status"] for app in apps for check in app["checks"]]
+        if any(status in ("warning", "error") for status in statuses):
+            coverage_status = "warning"
+    elif any(check["status"] in ("warning", "error") for app in apps for check in app["checks"]):
+        coverage_status = "warning"
+    security_checks.append({"key": "other_app_security_checks", "status": coverage_status})
     return {"build": BUILD, "sampled_at": time.time(), "checks": security_checks,
             "scope": "Pro runtime, Pro release scan and administrator-imported checks",
             "inventory_status": "available" if APPS.get("status") not in (None, "unavailable") else "unavailable",
