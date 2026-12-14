@@ -58,7 +58,7 @@ def finding(row):
 
 
 def match_pro(document, build, architecture, now):
-    if not isinstance(document, dict) or document.get("schema_version") != 1:
+    if not isinstance(document, dict) or type(document.get("schema_version")) is not int or document["schema_version"] != 1:
         return {"status": "unavailable"}
     if (document.get("sha") != build["sha"] or document.get("version") != build["version"]
             or document.get("architecture") != architecture
@@ -85,6 +85,11 @@ def match_pro(document, build, architecture, now):
         return {"status": "unavailable"}
     rows = [finding(row) for row in rows]
     if any(row is None for row in rows):
+        return {"status": "unavailable"}
+    observed = {key: sum(row["severity"] == key for row in rows) for key in SEVERITIES}
+    if (any(count > severity.get(key, 0) for key, count in observed.items())
+            or sum(bool(row["fixed"]) for row in rows) > fixed
+            or (total == len(rows) and sum(bool(row["fixed"]) for row in rows) != fixed)):
         return {"status": "unavailable"}
     return {"status": "matched_build", "identity": "running_pro_build", **summary,
             "total": total, "fixable": fixed, "findings": rows, "severity": severity,
