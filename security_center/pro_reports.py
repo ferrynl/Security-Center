@@ -80,7 +80,7 @@ def read_reports(path):
         rows = json.loads(raw)
         if not isinstance(rows, list):
             return {}
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}
     result = {}
     for row in rows[:128]:
@@ -124,4 +124,4 @@ def app_coverage(apps, reports, *, now=None):
 
 def write_reports(path, reports):
     rows = list(reports.values())
-    return len(rows) <= 128 and save_history(path, rows)
+    return len(rows) <= 128 and len(json.dumps(rows).encode()) <= MAX_BYTES and save_history(path, rows)

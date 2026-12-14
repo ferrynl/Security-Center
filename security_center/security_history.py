@@ -2,7 +2,7 @@
 import json
 import time
 
-from .evidence import DIGEST, SHA, VERSION, integer, valid
+from .evidence import MAX_AGE, DIGEST, SHA, VERSION, integer, valid
 from .history import save_history
 from .report import STATUS
 
@@ -17,12 +17,13 @@ def snapshot(report, now):
     cve = report["cve"]
     apps = report["apps"]
     counts = {key: sum(row["status"] == key for row in apps)
-              for key in ("reported", "no_checks_reported", "version_mismatch", "not_imported", "stale")}
+              for key in ("reported", "no_checks_reported", "version_mismatch", "not_imported", "feed_unavailable", "stale")}
     counts["attention"] = sum(any(check["status"] in ("error", "warning") for check in row["checks"]) for row in apps)
     return {
         "sampled_at": now, "build": report["build"],
         "checks": {row["key"]: row["status"] for row in report["checks"] if row["key"] in LOCAL_KEYS},
         "cve": {key: cve.get(key) for key in ("status", "digest", "scanned_at", "total", "fixable")},
+        "verified_images": sum(row.get("cve_status") == "matched_installed" for row in apps),
         "apps": counts, "inventory_status": report["inventory_status"],
     }
 
@@ -46,6 +47,8 @@ def safe_row(row, now):
     scan["status"] = cve["status"] if cve.get("status") in CVE_STATES else "unavailable"
     scan["digest"] = cve["digest"] if valid(DIGEST, cve.get("digest")) else None
     if (scan["status"] != "matched_build" or scan["digest"] is None
+            or scan["scanned_at"] is None or not 0 <= stamp - scan["scanned_at"] <= MAX_AGE
+            or not valid(SHA, build.get("sha")) or not valid(VERSION, build.get("version"))
             or scan["total"] is None or scan["fixable"] is None or scan["fixable"] > scan["total"]):
         if scan["status"] == "matched_build":
             scan["status"] = "unavailable"
@@ -53,9 +56,9 @@ def safe_row(row, now):
     return {"sampled_at": stamp, "build": {
                 "version": build["version"] if valid(VERSION, build.get("version")) else None,
                 "sha": build["sha"] if valid(SHA, build.get("sha")) else None},
-            "checks": checks, "cve": scan,
+            "checks": checks, "cve": scan, "verified_images": integer(row.get("verified_images"), 128),
             "apps": {key: integer(raw_apps.get(key), 128) for key in
-                     ("reported", "no_checks_reported", "version_mismatch", "not_imported", "stale", "attention")},
+                     ("reported", "no_checks_reported", "version_mismatch", "not_imported", "feed_unavailable", "stale", "attention")},
             "inventory_status": "available" if row.get("inventory_status") == "available" else "unavailable"}
 
 
@@ -68,7 +71,7 @@ def load(path, now=None):
         if not isinstance(rows, list):
             return []
         rows = [safe_row(row, now) for row in rows[-LIMIT:]]
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return []
     return sorted((row for row in rows if row), key=lambda row: row["sampled_at"])
 
@@ -76,7 +79,7 @@ def load(path, now=None):
 def record(path, rows, report, now=None):
     now = int(time.time()) if now is None else int(now)
     recent = [row for row in rows if now - RETENTION <= row["sampled_at"] <= now]
-    item = snapshot(report, now)
+    item = safe_row(snapshot(report, now), now)
     # Keep one observation per hour. Replace it when the observed state changes.
     if recent and recent[-1]["sampled_at"] // 3600 == now // 3600:
         if all(recent[-1].get(key) == value for key, value in item.items() if key != "sampled_at"):

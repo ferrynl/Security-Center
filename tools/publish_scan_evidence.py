@@ -10,7 +10,7 @@ from security_center.cves import summarize
 from security_center.evidence import ARCH, DIGEST, IMAGE, LIMIT, SHA, VERSION, finding, valid
 
 
-def release_evidence(report, version, sha, architecture, digest):
+def release_evidence(report, version, sha, architecture, digest, *, image=None):
     if not valid(SHA, sha) or not valid(DIGEST, digest) or not valid(VERSION, version) or architecture not in ARCH.values():
         raise ValueError("Invalid release identity")
     results = report.get("Results")
@@ -19,7 +19,7 @@ def release_evidence(report, version, sha, architecture, digest):
     coverage = sorted({row["Class"] for row in results if row.get("Class") in ("os-pkgs", "lang-pkgs")})
     if "os-pkgs" not in coverage:
         raise ValueError("Trivy did not report operating system package coverage")
-    image = IMAGE + architecture
+    image = image or IMAGE + architecture
     summary = summarize({image: report}, sha)
     findings = [finding(row) for row in summary["items"][:LIMIT]]
     if any(row is None for row in findings):
@@ -32,6 +32,7 @@ def release_evidence(report, version, sha, architecture, digest):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--image", help="Owned app image repository without tag")
     parser.add_argument("--gate", action="store_true")
     parser.add_argument("report")
     for field in ("version", "sha", "architecture", "digest", "output"):
@@ -49,5 +50,5 @@ if __name__ == "__main__":
         sys.exit(1 if blocked else 0)
     if not all((args.version, args.sha, args.architecture, args.digest, args.output)):
         parser.error("Incomplete release identity")
-    evidence = release_evidence(report, args.version, args.sha, args.architecture, args.digest)
+    evidence = release_evidence(report, args.version, args.sha, args.architecture, args.digest, image=args.image)
     Path(args.output).write_text(json.dumps(evidence, separators=(",", ":"), allow_nan=False) + "\n")

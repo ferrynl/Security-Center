@@ -498,8 +498,9 @@ const securityLabels={
  other_app_security_checks:["Other applications’ internal checks","Imported app checks are partial evidence; review individual app coverage below."]
 };
 const appEvidenceStates = {
-  reported: "Imported local checks",
+  reported: "App-local checks",
   no_checks_reported: "Export contains no local checks",
+  feed_unavailable: "Authenticated report unavailable",
   not_imported: "No report imported",
   version_mismatch: "Report version differs from installed version",
   stale: "Report expired",
@@ -562,10 +563,24 @@ function securityEvidence(data) {
   for (const app of apps) {
     const item = document.createElement("details");
     item.append(node("summary", app.app + " · " + (app.version ?? "Version unavailable") + " · " + appEvidenceStates[app.status]),
-      node("p", "Installed image scan: unverified. Supervisor has no installed image digest."),
+
       node("p", app.update_available === true ? "Update available: " + (app.version_latest ?? "version unavailable")
         : app.update_available === false ? "No update reported" : "Update status unavailable"));
-    if (app.checked_at) item.append(node("p", "Administrator-imported report · "
+    const verified = app.scan;
+    if (verified && app.cve_status === "matched_installed") {
+      item.append(node("p", "Verified installed image · " + verified.architecture + " · " + verified.digest),
+        node("p", new Date(verified.scanned_at * 1000).toLocaleString() + " · " + verified.coverage.join(", ")
+          + " · " + verified.total + " findings · " + verified.fixable + " fixable"
+          + (verified.truncated ? " (first " + verified.findings.length + " shown)" : "")));
+      for (const finding of verified.findings) {
+        item.append(node("p", [finding.id, finding.severity, finding.package, finding.installed,
+          finding.fixed ? "Fix: " + finding.fixed : "No fix reported"].join(" · ")));
+      }
+    } else {
+      item.append(node("p", "Installed image unverified · " + (app.cve_status ?? "unavailable").replaceAll("_", " ")));
+    }
+    if (app.checked_at) item.append(node("p", (app.source === "authenticated_feed"
+      ? "Authenticated report · " : "Administrator-imported report · ")
       + new Date(app.checked_at).toLocaleString()));
     for (const check of app.checks) {
       item.append(node("p", check.key + " · " + check.status + " · " + check.remediation));
