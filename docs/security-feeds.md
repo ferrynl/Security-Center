@@ -53,6 +53,18 @@ serve fresh observations only through the authenticated observer feed.
 
 ## Acceptance on HAOS
 
+The repository includes a read-only HTTPS server for a single role. Use
+a separate deployment and certificate for each role. Put only normalized,
+shareable JSON in the directory served by that endpoint. For example:
+
+    python tools/serve_security_feed.py report /path/to/reports --certificate server.pem --key server.key --client-ca pro-client-ca.pem
+
+Use the exact slug as the filename followed by .json. The app must create
+and refresh that file with its own local checks. The server requires client
+certificates from the configured CA, which should issue only dedicated Pro
+identities. To revoke access, replace the trusted client CA and restart the
+server. Use --bind to select the intended network interface when deploying.
+
 Record build, platform, date and redacted results. Verify ingress and export,
 a matching report and scan, version change, expired evidence, denied client
 certificate and recovery. Confirm a mismatched digest hides totals and fixes.
