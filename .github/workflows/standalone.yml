@@ -147,7 +147,16 @@ jobs:
           output: trivy-release.json
           exit-code: '0'
       - name: Require fixes for high and critical vulnerabilities
-        run: python3 tools/publish_scan_evidence.py --gate trivy-release.json
+        run: |
+          set -euo pipefail
+          if ! python3 tools/publish_scan_evidence.py --gate trivy-release.json; then
+            jq -r '.Results[].Vulnerabilities[]? |
+              select((.Severity == "HIGH" or .Severity == "CRITICAL") and (.FixedVersion // "" != "")) |
+              "::error::\(.VulnerabilityID) \(.PkgName) \(.InstalledVersion) → \(.FixedVersion)"' trivy-release.json
+            exit 1
+          fi
+          jq -e 'all(.Results[].Vulnerabilities[]?;
+            .VulnerabilityID != "CVE-2026-119586" and .VulnerabilityID != "CVE-2026-38753")' trivy-release.json
       - name: Stage exact tested image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
