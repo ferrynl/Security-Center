@@ -9,8 +9,9 @@ RUN mkdir /patched \
         && tar -xzf /tmp/aports.tar.gz -C /build/main --strip-components=2 \
             aports-6422f83c4def36e87e1f3dab6033284a72f85dae/main/busybox \
         && cd /build/main/busybox \
-        && abuild-keygen -ain \
-        && REPODEST=/packages abuild -Fr \
+        && abuild-keygen -an \
+        && cp /root/.abuild/*.rsa.pub /etc/apk/keys/ \
+        && SUDO_APK=apk REPODEST=/packages abuild -Fr \
         && mkdir /patched/keys \
         && cp /root/.abuild/*.rsa.pub /patched/keys/ \
         && find /packages -type f \( -name busybox-1.37.0-r34.apk \
