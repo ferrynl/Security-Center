@@ -37,7 +37,22 @@ jobs:
         with:
           persist-credentials: false
       - run: node --check standalone/app.js
-      - run: docker build --pull --build-arg SC_BUILD_SHA=$GITHUB_SHA -f standalone/Dockerfile -t security-center-pro:test .
+      - name: Build the native runtime image
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          build() {
+            docker build --progress plain --pull --build-arg "SC_BUILD_SHA=$GITHUB_SHA" "$@" -f standalone/Dockerfile -t security-center-pro:test .
+          }
+          if ! build > "$RUNNER_TEMP/pro-build.log" 2>&1 &&
+             ! { [[ "$ARCH" == aarch64 ]] && grep -q 'world\[busybox' "$RUNNER_TEMP/pro-build.log" &&
+                 build --build-arg BUILD_BUSYBOX_BACKPORT=1 >> "$RUNNER_TEMP/pro-build.log" 2>&1; }; then
+            cat "$RUNNER_TEMP/pro-build.log"
+            summary="$(grep -E '^#[0-9]+ [0-9]+\.[0-9]+ ' "$RUNNER_TEMP/pro-build.log" | tail -22 | cut -c1-160 | tr '\n' ' ' | sed 's/%/%25/g')"
+            printf '::error::Native build output: %s\n' "$summary"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/pro-build.log"
       - name: Verify native runtime and ingress boundary
         run: |
           set -euo pipefail
@@ -65,7 +80,7 @@ jobs:
           else:
               raise AssertionError("No second CPU sample")
           assert "memory" in data
-          assert data['build']['version'] == '0.2.0-beta.5'
+          assert data['build']['version'] == '0.2.0-beta.6'
           assert len(data['build']['sha']) == 40
           assert data.get("history_storage") == "ok", data
           with urllib.request.urlopen("http://172.30.32.3:8099/api/export",timeout=2) as r:
@@ -132,7 +147,16 @@ jobs:
           output: trivy-release.json
           exit-code: '0'
       - name: Require fixes for high and critical vulnerabilities
-        run: python3 tools/publish_scan_evidence.py --gate trivy-release.json
+        run: |
+          set -euo pipefail
+          if ! python3 tools/publish_scan_evidence.py --gate trivy-release.json; then
+            jq -r '.Results[].Vulnerabilities[]? |
+              select((.Severity == "HIGH" or .Severity == "CRITICAL") and (.FixedVersion // "" != "")) |
+              "::error::\(.VulnerabilityID) \(.PkgName) \(.InstalledVersion) → \(.FixedVersion)"' trivy-release.json
+            exit 1
+          fi
+          jq -e 'all(.Results[].Vulnerabilities[]?;
+            .VulnerabilityID != "CVE-2026-119586" and .VulnerabilityID != "CVE-2026-38753")' trivy-release.json
       - name: Stage exact tested image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
