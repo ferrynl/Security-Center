@@ -1,6 +1,5 @@
 """Loopback mutual TLS integration with temporary, test-only certificates."""
 from http.client import HTTPSConnection
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 import shutil
 import ssl
@@ -11,17 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from security_center.exchange import read_feed
-
-
-class Endpoint(BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(302 if self.path == "/redirect" else 200)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(b'{"authenticated":true}')
-
-    def log_message(self, *args):
-        pass
+from tools.serve_security_feed import FeedServer, handler_for
 
 
 @unittest.skipUnless(shutil.which("openssl"), "OpenSSL CLI required")
@@ -51,8 +40,19 @@ class TransportTests(unittest.TestCase):
             ctx.load_cert_chain(directory / "server.pem", directory / "server.key")
             ctx.load_verify_locations(cafile=str(directory / "ca.pem"))
             ctx.verify_mode = ssl.CERT_REQUIRED
-            with HTTPServer(("127.0.0.1", 0), Endpoint) as server:
-                server.socket = ctx.wrap_socket(server.socket, server_side=True)
+            (directory / "local_ha_seo.json").write_text('{"authenticated":true}', encoding="ascii")
+            path = "/v1/local_ha_seo/report"
+
+            class Endpoint(handler_for(directory, "report")):
+                def do_GET(self):
+                    if self.path == "/redirect":
+                        self.send_response(302)
+                        self.send_header("Location", path)
+                        self.end_headers()
+                        return
+                    super().do_GET()
+
+            with FeedServer(("127.0.0.1", 0), Endpoint, ctx) as server:
                 worker = threading.Thread(target=server.serve_forever, daemon=True)
                 worker.start()
                 try:
@@ -60,15 +60,17 @@ class TransportTests(unittest.TestCase):
                         return HTTPSConnection(host, port=server.server_port, **kwargs)
 
                     with patch("security_center.exchange.HTTPSConnection", local):
-                        self.assertTrue(read_feed(directory, "localhost", "/report")["authenticated"])
+                        self.assertTrue(read_feed(directory, "localhost", path)["authenticated"])
+                        with self.assertRaises(ValueError):
+                            read_feed(directory, "localhost", "/v1/local_ha_seo/scan")
                         with self.assertRaises(ValueError):
                             read_feed(directory, "localhost", "/redirect")
                         with self.assertRaises(ssl.SSLCertVerificationError):
-                            read_feed(directory, "127.0.0.1", "/report")
+                            read_feed(directory, "127.0.0.1", path)
                         for ext in (".key", ".pem"):
                             shutil.copy(directory / ("untrusted" + ext), directory / ("client" + ext))
                         with self.assertRaises(OSError):
-                            read_feed(directory, "localhost", "/report")
+                            read_feed(directory, "localhost", path)
                 finally:
                     server.shutdown()
                     worker.join()

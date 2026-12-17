@@ -40,7 +40,30 @@ alone cannot prove organizational independence. Servers, certificate
 issuance and physical HAOS inventory are external deployment dependencies.
 No Docker socket or new host permissions are required by Pro.
 
+On a trusted Docker test host, run the observer outside the Pro container:
+
+    python tools/observe_docker_installation.py CONTAINER SLUG VERSION IMAGE_REPOSITORY
+
+Use the version from the app inventory and the repository without a tag.
+The observer uses the running container's image ID instead of resolving
+its tag. For this test use a directly published single-platform manifest.
+An index digest needs independent resolution to its platform manifest
+before publication. Run the observer separately from the publisher and
+serve fresh observations only through the authenticated observer feed.
+
 ## Acceptance on HAOS
+
+The repository includes a read-only HTTPS server for a single role. Use
+a separate deployment and certificate for each role. Put only normalized,
+shareable JSON in the directory served by that endpoint. For example:
+
+    python tools/serve_security_feed.py report /path/to/reports --certificate server.pem --key server.key --client-ca pro-client-ca.pem
+
+Use the exact slug as the filename followed by .json. The app must create
+and refresh that file with its own local checks. The server requires client
+certificates from the configured CA, which should issue only dedicated Pro
+identities. To revoke access, replace the trusted client CA and restart the
+server. Use --bind to select the intended network interface when deploying.
 
 Record build, platform, date and redacted results. Verify ingress and export,
 a matching report and scan, version change, expired evidence, denied client
