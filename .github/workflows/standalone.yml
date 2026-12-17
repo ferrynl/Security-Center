@@ -37,7 +37,15 @@ jobs:
         with:
           persist-credentials: false
       - run: node --check standalone/app.js
-      - run: docker build --pull --build-arg SC_BUILD_SHA=$GITHUB_SHA -f standalone/Dockerfile -t security-center-pro:test .
+      - name: Build the native runtime image
+        run: |
+          if ! docker build --progress plain --pull --build-arg "SC_BUILD_SHA=$GITHUB_SHA" -f standalone/Dockerfile -t security-center-pro:test . > "$RUNNER_TEMP/pro-build.log" 2>&1; then
+            cat "$RUNNER_TEMP/pro-build.log"
+            summary="$(grep -E 'ERROR:|breaks:|no such package|unable to select|warning:' "$RUNNER_TEMP/pro-build.log" | cut -c1-220 | tail -14 | tr '\n' ' ' | sed 's/%/%25/g')"
+            printf '::error::Native image build failed: %s\n' "$summary"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/pro-build.log"
       - name: Verify native runtime and ingress boundary
         run: |
           set -euo pipefail
