@@ -10,7 +10,7 @@
 
 ## 0.2.0-beta.6
 
-- Require fixed Alpine SQLite and BusyBox packages for CVE-2026-119586 and CVE-2026-38753 on AMD64 and ARM64. [#30](https://github.com/ferrynl/Security-Center/issues/30)
+- Require patched Alpine SQLite, BusyBox and musl packages on AMD64 and ARM64, including CVE-2026-119586, CVE-2026-38753 and CVE-2026-107891. [#30](https://github.com/ferrynl/Security-Center/issues/30)
 
 ## 0.2.0-beta.5
 - Responsive storage and backup tables, adaptive units and explicit missing values.
