@@ -1,14 +1,36 @@
+FROM python:3.13-alpine3.24 AS busybox-backport
+ARG BUILD_BUSYBOX_BACKPORT=0
+RUN mkdir /patched \
+    && if [ "$BUILD_BUSYBOX_BACKPORT" = "1" ]; then \
+        apk add --no-cache alpine-sdk curl \
+        && curl -fsSL https://codeload.github.com/alpinelinux/aports/tar.gz/6422f83c4def36e87e1f3dab6033284a72f85dae -o /tmp/aports.tar.gz \
+        && echo '73045a1d91f86d40074964319e424beceb306103f4f6dba7645bb42d3c1e9bcc  /tmp/aports.tar.gz' | sha256sum -c - \
+        && mkdir -p /build/main \
+        && tar -xzf /tmp/aports.tar.gz -C /build/main --strip-components=2 \
+            aports-6422f83c4def36e87e1f3dab6033284a72f85dae/main/busybox \
+        && cd /build/main/busybox \
+        && abuild-keygen -an \
+        && REPODEST=/packages abuild -Fr \
+        && cp /root/.abuild/*.rsa.pub /patched/pro-backport.rsa.pub \
+        && find /packages -type f \( -name busybox-1.37.0-r34.apk \
+            -o -name busybox-binsh-1.37.0-r34.apk -o -name ssl_client-1.37.0-r34.apk \) \
+            -exec cp '{}' /patched/ ';'; \
+    fi
+
 FROM python:3.13-alpine3.24
-RUN apk upgrade --no-cache \
-    && (apk add --no-cache 'busybox>=1.37.0-r34' 'busybox-binsh>=1.37.0-r34' 'ssl_client>=1.37.0-r34' \
-        || apk add --no-cache --repository https://dl-2.alpinelinux.org/alpine/v3.24/main \
-            'busybox>=1.37.0-r34' 'busybox-binsh>=1.37.0-r34' 'ssl_client>=1.37.0-r34' \
-        || apk add --no-cache --repository https://dl-3.alpinelinux.org/alpine/v3.24/main \
-            'busybox>=1.37.0-r34' 'busybox-binsh>=1.37.0-r34' 'ssl_client>=1.37.0-r34') \
+RUN --mount=from=busybox-backport,source=/patched,target=/patched,ro \
+    apk upgrade --no-cache \
     && (apk add --no-cache 'sqlite-libs>=3.54.1-r1' \
         || (printf '%s\n' '@sqlite-fix https://dl-cdn.alpinelinux.org/alpine/edge/main' >> /etc/apk/repositories \
             && apk add --no-cache 'sqlite-libs@sqlite-fix>=3.54.1-r1')) \
     && apk add --no-cache smartmontools \
+    && if [ -f /patched/pro-backport.rsa.pub ]; then \
+        cp /patched/pro-backport.rsa.pub /etc/apk/keys/ \
+        && apk add --no-cache /patched/busybox-1.37.0-r34.apk /patched/busybox-binsh-1.37.0-r34.apk /patched/ssl_client-1.37.0-r34.apk \
+        && rm /etc/apk/keys/pro-backport.rsa.pub; \
+       else \
+        apk add --no-cache 'busybox>=1.37.0-r34' 'busybox-binsh>=1.37.0-r34' 'ssl_client>=1.37.0-r34'; \
+       fi \
     && python -m pip uninstall -y pip setuptools wheel \
     && rm -rf /usr/local/lib/python3.13/ensurepip \
     && python -c "import importlib.util; assert importlib.util.find_spec('pip') is None"
