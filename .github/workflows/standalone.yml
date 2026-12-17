@@ -48,9 +48,8 @@ jobs:
              ! { [[ "$ARCH" == aarch64 ]] && grep -q 'world\[busybox' "$RUNNER_TEMP/pro-build.log" &&
                  build --build-arg BUILD_BUSYBOX_BACKPORT=1 >> "$RUNNER_TEMP/pro-build.log" 2>&1; }; then
             cat "$RUNNER_TEMP/pro-build.log"
-            grep -E '^#[0-9]+ [0-9]+\.[0-9]+ ' "$RUNNER_TEMP/pro-build.log" | tail -30 | while IFS= read -r line; do
-              printf '::error::%s\n' "${line//%/%25}"
-            done
+            summary="$(grep -E '^#[0-9]+ [0-9]+\.[0-9]+ ' "$RUNNER_TEMP/pro-build.log" | tail -22 | cut -c1-160 | tr '\n' ' ' | sed 's/%/%25/g')"
+            printf '::error::Native build output: %s\n' "$summary"
             exit 1
           fi
           cat "$RUNNER_TEMP/pro-build.log"
