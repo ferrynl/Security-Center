@@ -1,5 +1,6 @@
 FROM python:3.13-alpine3.25 AS busybox-backport
 ARG BUILD_BUSYBOX_BACKPORT=0
+ENV ABUILD_USERDIR=/build/abuild-keys
 RUN mkdir /patched \
     && if [ "$BUILD_BUSYBOX_BACKPORT" = "1" ]; then \
         apk add --no-cache alpine-sdk curl \
@@ -10,11 +11,11 @@ RUN mkdir /patched \
             aports-1310529351cb5d3ebfaa69175cc0a5eff35b7e37/main/busybox \
         && cd /build/main/busybox \
         && abuild-keygen -an \
-        && cp /root/.abuild/*.rsa.pub /etc/apk/keys/ \
+        && cp /build/abuild-keys/*.rsa.pub /etc/apk/keys/ \
         && apk update \
         && SUDO_APK=apk REPODEST=/packages abuild -Fr \
         && mkdir /patched/keys \
-        && cp /root/.abuild/*.rsa.pub /patched/keys/ \
+        && cp /build/abuild-keys/*.rsa.pub /patched/keys/ \
         && find /packages -type f \( -name busybox-1.38.0-r10.apk \
             -o -name busybox-binsh-1.38.0-r10.apk -o -name ssl_client-1.38.0-r10.apk \) \
             -exec cp '{}' /patched/ ';'; \
