@@ -8,6 +8,10 @@
 - Suppress unverified historical CVE totals and expose partial app-check coverage.
 - Add regression cases for the new coverage and validation rules.
 
+## 0.2.0-beta.6
+
+- Require a fixed Alpine SQLite library for CVE-2026-119586 on AMD64 and ARM64. [#30](https://github.com/ferrynl/Security-Center/issues/30)
+
 ## 0.2.0-beta.5
 - Responsive storage and backup tables, adaptive units and explicit missing values.
 - Report whole backup sizes without implying per-app size or verified restore.
