@@ -1,5 +1,12 @@
 # Roadmap
 
+## Security Center Pro beta 6
+
+- [x] Patch and verify the native AMD64 and ARM64 images for the SQLite, BusyBox and musl advisories. [#30](https://github.com/ferrynl/Security-Center/issues/30)
+- [x] Publish the exact candidate to the test catalog and confirm that Home Assistant offers the update. [Catalog publication](https://github.com/ferrynl/ha-apps/pull/144)
+- [ ] Verify the upgrade, startup and a new scan of the running image on physical HAOS. [#32](https://github.com/ferrynl/Security-Center/issues/32)
+- [ ] Show the numbered Pro beta alongside the immutable candidate identifier in the app and diagnostics. [#15](https://github.com/ferrynl/Security-Center/issues/15)
+
 - [x] Independent Python package, version and scan normalization.
 - [x] Allowlisted local diagnostic export and initial tests.
 - [ ] Verified GitHub release evidence with per-app trusted configuration.
