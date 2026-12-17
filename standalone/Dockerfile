@@ -1,10 +1,9 @@
-FROM python:3.13-alpine
+FROM python:3.13-alpine3.24
 RUN apk upgrade --no-cache \
-    && (apk add --no-cache 'sqlite-libs>=3.54.1-r1' 'busybox>=1.38.0-r10' \
-            'busybox-binsh>=1.38.0-r10' 'ssl_client>=1.38.0-r10' \
-        || (printf '%s\n' '@security-fix https://dl-cdn.alpinelinux.org/alpine/edge/main' >> /etc/apk/repositories \
-            && apk add --no-cache 'sqlite-libs@security-fix>=3.54.1-r1' 'busybox@security-fix>=1.38.0-r10' \
-                'busybox-binsh@security-fix>=1.38.0-r10' 'ssl_client@security-fix>=1.38.0-r10')) \
+    && apk add --no-cache 'busybox>=1.37.0-r34' 'busybox-binsh>=1.37.0-r34' 'ssl_client>=1.37.0-r34' \
+    && (apk add --no-cache 'sqlite-libs>=3.54.1-r1' \
+        || (printf '%s\n' '@sqlite-fix https://dl-cdn.alpinelinux.org/alpine/edge/main' >> /etc/apk/repositories \
+            && apk add --no-cache 'sqlite-libs@sqlite-fix>=3.54.1-r1')) \
     && apk add --no-cache smartmontools \
     && python -m pip uninstall -y pip setuptools wheel \
     && rm -rf /usr/local/lib/python3.13/ensurepip \
