@@ -1,6 +1,10 @@
 FROM python:3.13-alpine3.24
 RUN apk upgrade --no-cache \
-    && apk add --no-cache 'busybox>=1.37.0-r34' 'busybox-binsh>=1.37.0-r34' 'ssl_client>=1.37.0-r34' \
+    && (apk add --no-cache 'busybox>=1.37.0-r34' 'busybox-binsh>=1.37.0-r34' 'ssl_client>=1.37.0-r34' \
+        || apk add --no-cache --repository https://dl-2.alpinelinux.org/alpine/v3.24/main \
+            'busybox>=1.37.0-r34' 'busybox-binsh>=1.37.0-r34' 'ssl_client>=1.37.0-r34' \
+        || apk add --no-cache --repository https://dl-3.alpinelinux.org/alpine/v3.24/main \
+            'busybox>=1.37.0-r34' 'busybox-binsh>=1.37.0-r34' 'ssl_client>=1.37.0-r34') \
     && (apk add --no-cache 'sqlite-libs>=3.54.1-r1' \
         || (printf '%s\n' '@sqlite-fix https://dl-cdn.alpinelinux.org/alpine/edge/main' >> /etc/apk/repositories \
             && apk add --no-cache 'sqlite-libs@sqlite-fix>=3.54.1-r1')) \
