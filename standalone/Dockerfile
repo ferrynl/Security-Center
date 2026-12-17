@@ -9,9 +9,10 @@ RUN mkdir /patched \
         && tar -xzf /tmp/aports.tar.gz -C /build/main --strip-components=2 \
             aports-6422f83c4def36e87e1f3dab6033284a72f85dae/main/busybox \
         && cd /build/main/busybox \
-        && abuild-keygen -an \
+        && abuild-keygen -ain \
         && REPODEST=/packages abuild -Fr \
-        && cp /root/.abuild/*.rsa.pub /patched/pro-backport.rsa.pub \
+        && mkdir /patched/keys \
+        && cp /root/.abuild/*.rsa.pub /patched/keys/ \
         && find /packages -type f \( -name busybox-1.37.0-r34.apk \
             -o -name busybox-binsh-1.37.0-r34.apk -o -name ssl_client-1.37.0-r34.apk \) \
             -exec cp '{}' /patched/ ';'; \
@@ -24,10 +25,11 @@ RUN --mount=from=busybox-backport,source=/patched,target=/patched,ro \
         || (printf '%s\n' '@sqlite-fix https://dl-cdn.alpinelinux.org/alpine/edge/main' >> /etc/apk/repositories \
             && apk add --no-cache 'sqlite-libs@sqlite-fix>=3.54.1-r1')) \
     && apk add --no-cache smartmontools \
-    && if [ -f /patched/pro-backport.rsa.pub ]; then \
-        cp /patched/pro-backport.rsa.pub /etc/apk/keys/ \
+    && if [ -d /patched/keys ]; then \
+        set -- /patched/keys/*.rsa.pub \
+        && cp "$1" /etc/apk/keys/ \
         && apk add --no-cache /patched/busybox-1.37.0-r34.apk /patched/busybox-binsh-1.37.0-r34.apk /patched/ssl_client-1.37.0-r34.apk \
-        && rm /etc/apk/keys/pro-backport.rsa.pub; \
+        && rm "/etc/apk/keys/${1##*/}"; \
        else \
         apk add --no-cache 'busybox>=1.37.0-r34' 'busybox-binsh>=1.37.0-r34' 'ssl_client>=1.37.0-r34'; \
        fi \
