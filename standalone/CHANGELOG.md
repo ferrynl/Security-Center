@@ -12,6 +12,9 @@
 
 - Require patched Alpine SQLite, BusyBox and musl packages on AMD64 and ARM64, including CVE-2026-119586, CVE-2026-38753 and CVE-2026-107891. [#30](https://github.com/ferrynl/Security-Center/issues/30)
 
+- Native AMD64 and ARM64 images passed automated acceptance. Independent scans of both published images each detected 32 packages and reported zero known CVEs at scan time. [Published image evidence](https://github.com/ferrynl/Security-Center/tree/main/release-evidence/41ba0d5f6228f7a688a56ccbd60f7f4d9eaeaf5e)
+- Published to the Home Assistant test catalog as `candidate-41ba0d5f6228f7a688a56ccbd60f7f4d9eaeaf5e`. The catalog offer was observed on physical HAOS. On-device upgrade and rescan are pending. [Catalog publication](https://github.com/ferrynl/ha-apps/pull/144)
+
 ## 0.2.0-beta.5
 - Responsive storage and backup tables, adaptive units and explicit missing values.
 - Report whole backup sizes without implying per-app size or verified restore.
