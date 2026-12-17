@@ -11,6 +11,7 @@ RUN mkdir /patched \
         && cd /build/main/busybox \
         && abuild-keygen -an \
         && cp /root/.abuild/*.rsa.pub /etc/apk/keys/ \
+        && apk update \
         && SUDO_APK=apk REPODEST=/packages abuild -Fr \
         && mkdir /patched/keys \
         && cp /root/.abuild/*.rsa.pub /patched/keys/ \
